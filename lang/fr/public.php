@@ -30,7 +30,7 @@ return [
         'whatsapp_aria' => 'Contacter via WhatsApp',
     ],
     'home' => [
-        'hero_kicker' => 'Auberge boutique a :city',
+        'hero_kicker' => 'Sejour a :city, :country',
         'view_rooms' => 'Voir les chambres',
         'contact_whatsapp' => 'Contacter sur WhatsApp',
         'available_rooms' => 'Chambres disponibles',

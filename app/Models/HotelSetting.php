@@ -30,6 +30,15 @@ class HotelSetting extends Model
         'hero_video',
         'hero_video_url',
         'mobile_hero_image',
+        'home_story_kicker',
+        'home_story_title',
+        'home_story_highlight',
+        'home_story_text',
+        'home_story_button_label',
+        'home_story_button_url',
+        'home_story_image_primary',
+        'home_story_image_secondary',
+        'home_story_stats',
         'address',
         'city',
         'country',
@@ -72,6 +81,7 @@ class HotelSetting extends Model
             'enabled_currencies' => 'array',
             'contact_people' => 'array',
             'contact_emails' => 'array',
+            'home_story_stats' => 'array',
         ];
     }
 
@@ -401,6 +411,41 @@ class HotelSetting extends Model
             'email' => $this->email,
             'mailto_url' => 'mailto:'.$this->email,
         ]] : [];
+    }
+
+    public function homeStoryStats(): array
+    {
+        $stats = collect($this->home_story_stats ?? [])
+            ->filter(fn (mixed $stat): bool => is_array($stat))
+            ->map(function (array $stat): ?array {
+                $value = trim((string) ($stat['value'] ?? ''));
+                $suffix = trim((string) ($stat['suffix'] ?? ''));
+                $label = trim((string) ($stat['label'] ?? ''));
+
+                if ($value === '' && $suffix === '' && $label === '') {
+                    return null;
+                }
+
+                return [
+                    'value' => $value !== '' ? $value : '0',
+                    'suffix' => $suffix,
+                    'label' => $label !== '' ? $label : 'Dato destacado',
+                ];
+            })
+            ->filter()
+            ->take(4)
+            ->values();
+
+        if ($stats->isNotEmpty()) {
+            return $stats->all();
+        }
+
+        return [
+            ['value' => '25', 'suffix' => '+', 'label' => 'Anos de excelencia'],
+            ['value' => '100', 'suffix' => '%', 'label' => 'Clientes satisfechos'],
+            ['value' => '22', 'suffix' => '+', 'label' => 'Opciones para disfrutar'],
+            ['value' => '14', 'suffix' => '+', 'label' => 'Habitaciones y suites'],
+        ];
     }
 
     private function googleMapsSearchQuery(): string

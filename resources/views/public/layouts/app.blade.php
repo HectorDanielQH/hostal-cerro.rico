@@ -21,6 +21,22 @@
     $themeCssVariables = collect($hotelSetting->publicThemeCssVariables())
         ->map(fn ($value, $property) => $property.': '.$value)
         ->implode('; ');
+    $fontAwesomeSocialIcon = function (?string $icon, ?string $label = null): string {
+        $haystack = strtolower(trim(($icon ?? '').' '.($label ?? '')));
+
+        return match (true) {
+            str_contains($haystack, 'facebook') => 'fa-brands fa-facebook-f',
+            str_contains($haystack, 'instagram') => 'fa-brands fa-instagram',
+            str_contains($haystack, 'tiktok') => 'fa-brands fa-tiktok',
+            str_contains($haystack, 'youtube') => 'fa-brands fa-youtube',
+            str_contains($haystack, 'linkedin') => 'fa-brands fa-linkedin-in',
+            str_contains($haystack, 'reddit') => 'fa-brands fa-reddit-alien',
+            str_contains($haystack, 'airbnb') => 'fa-brands fa-airbnb',
+            str_contains($haystack, 'whatsapp') => 'fa-brands fa-whatsapp',
+            str_contains($haystack, 'x-twitter') || str_contains($haystack, 'twitter') => 'fa-brands fa-x-twitter',
+            default => 'fa-solid fa-link',
+        };
+    };
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', $currentLocale) }}">
@@ -113,10 +129,10 @@
                         </div>
                         <div class="public-navbar-cta-group">
                             <a class="btn btn-book-now" href="{{ route('public.booking.create') }}">
-                                {{ __('public.layout.nav.book_now') }}
+                                <i class="fa-solid fa-calendar-check me-2"></i>{{ __('public.layout.nav.book_now') }}
                             </a>
                             <a class="btn btn-booking-status" href="{{ route('public.customer-portal.search') }}">
-                                {{ __('public.layout.nav.check_booking') }}
+                                <i class="fa-solid fa-magnifying-glass-location me-2"></i>{{ __('public.layout.nav.check_booking') }}
                             </a>
                         </div>
                     </div>
@@ -177,7 +193,7 @@
                     <div class="footer-socials">
                         @forelse ($socialLinks as $socialLink)
                             <a href="{{ $socialLink['url'] }}" target="_blank" rel="noopener" aria-label="{{ $socialLink['label'] }}">
-                                <i class="bi {{ $socialLink['icon'] }}"></i>
+                                <i class="{{ $fontAwesomeSocialIcon($socialLink['icon'] ?? null, $socialLink['label'] ?? null) }}"></i>
                                 <span class="visually-hidden">{{ $socialLink['label'] }}</span>
                             </a>
                         @empty
@@ -186,7 +202,7 @@
                     </div>
                     @if ($whatsAppUrl)
                         <a class="btn btn-footer-whatsapp mt-3" href="{{ $whatsAppUrl }}" target="_blank" rel="noopener">
-                            {{ __('public.layout.footer.whatsapp') }}
+                            <i class="fa-brands fa-whatsapp me-2"></i>{{ __('public.layout.footer.whatsapp') }}
                         </a>
                     @endif
                 </div>
@@ -199,7 +215,7 @@
 
     @if ($whatsAppUrl)
         <a class="whatsapp-float" href="{{ $whatsAppUrl }}" target="_blank" rel="noopener" aria-label="{{ __('public.layout.whatsapp_aria') }}">
-            <i class="bi bi-whatsapp"></i>
+            <i class="fa-brands fa-whatsapp"></i>
         </a>
     @endif
     @stack('scripts')

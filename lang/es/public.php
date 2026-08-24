@@ -43,7 +43,7 @@ return [
         'whatsapp_aria' => 'Contactar por WhatsApp',
     ],
     'home' => [
-        'hero_kicker' => 'Hospedaje en :city',
+        'hero_kicker' => 'Hospedaje en :city, :country',
         'view_rooms' => 'Ver habitaciones',
         'contact_whatsapp' => 'Contactar por WhatsApp',
         'available_rooms' => 'Habitaciones disponibles',

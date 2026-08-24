@@ -11,6 +11,10 @@
         $googleMapsPublicUrl = $hotelSetting->googleMapsPublicUrl();
         $heroCheckIn = now()->toDateString();
         $heroCheckOut = now()->addDay()->toDateString();
+        $homeStoryPrimaryImage = $hotelSetting->home_story_image_primary ? asset('storage/'.$hotelSetting->home_story_image_primary) : $coverImage;
+        $homeStorySecondaryImage = $hotelSetting->home_story_image_secondary ? asset('storage/'.$hotelSetting->home_story_image_secondary) : $mobileHeroImage;
+        $homeStoryStats = $hotelSetting->homeStoryStats();
+        $homeStoryButtonUrl = $hotelSetting->home_story_button_url ?: '#habitaciones';
     @endphp
 
     @if (($heroVideo || $heroYoutubeEmbedUrl) && ! $mobileHeroImage)
@@ -116,7 +120,6 @@
         <div class="container hero-shell hero-shell-atg">
             <div class="hero-stage">
                 <div class="hero-copy hero-copy-atg" data-reveal>
-                    <span class="hero-kicker">{{ __('public.home.hero_kicker', ['city' => $hotelSetting->city ?: 'Potosi']) }}</span>
                     <div class="hero-brand-lockup">
                         <span class="hero-brand-mark">
                             @if ($logoImage)
@@ -125,15 +128,15 @@
                                 <span class="brand-fallback">{{ \Illuminate\Support\Str::upper(\Illuminate\Support\Str::substr($hotelSetting->hotel_name, 0, 1)) }}</span>
                             @endif
                         </span>
-                        <div class="hero-brand-copy">
+                        <div class="hero-brand-copy visually-hidden">
                             <h1>{{ $hotelSetting->hotel_name ?: 'Hostal Cerro Rico' }}</h1>
                         </div>
                     </div>
-                    <p>{{ $hotelSetting->slogan ?: ($hotelSetting->description_short ?: 'Descansa con comodidad, ubicacion estrategica y atencion cercana en el corazon de la ciudad.') }}</p>
+                    <p>Hospedaje en {{ $hotelSetting->city ?: 'Potosi' }}, {{ $hotelSetting->country ?: 'Bolivia' }}</p>
                     <div class="hero-actions">
-                        <a href="{{ route('public.booking.create') }}" class="btn btn-public-primary">{{ __('public.layout.nav.book_now') }}</a>
-                        <a href="{{ route('public.customer-portal.search') }}" class="btn btn-booking-status hero-booking-status-button">{{ __('public.layout.nav.check_booking') }}</a>
-                        <a href="{{ route('public.rooms.index') }}" class="btn btn-public-outline hero-view-rooms-button">{{ __('public.home.view_rooms') }}</a>
+                        <a href="{{ route('public.booking.create') }}" class="btn btn-public-primary"><i class="fa-solid fa-calendar-check me-2"></i>{{ __('public.layout.nav.book_now') }}</a>
+                        <a href="{{ route('public.customer-portal.search') }}" class="btn btn-booking-status hero-booking-status-button"><i class="fa-solid fa-magnifying-glass-location me-2"></i>{{ __('public.layout.nav.check_booking') }}</a>
+                        <a href="{{ route('public.rooms.index') }}" class="btn btn-public-outline hero-view-rooms-button"><i class="fa-solid fa-bed me-2"></i>{{ __('public.home.view_rooms') }}</a>
                     </div>
                     <div class="hero-facts">
                         <div class="hero-fact">
@@ -173,7 +176,7 @@
                                     <input id="hero-children" type="number" name="children" value="0" min="0" max="20" class="form-control">
                                 </div>
                             </div>
-                            <button type="submit" class="btn btn-public-primary hero-booking-submit">{{ __('public.layout.nav.book_now') }}</button>
+                            <button type="submit" class="btn btn-public-primary hero-booking-submit"><i class="fa-solid fa-bell-concierge me-2"></i>{{ __('public.layout.nav.book_now') }}</button>
                         </form>
                         <div class="hero-insight-card">
                             <span>{{ __('public.home.hero_insight_kicker') }}</span>
@@ -185,51 +188,58 @@
         </div>
     </section>
 
-    {{--
-    <section class="section-block section-overlap">
+    <section class="section-block home-story-section">
         <div class="container">
-            <div class="experience-ribbon signature-ribbon" data-reveal>
-                <div class="signature-copy">
-                    <span class="section-kicker">{{ __('public.home.experience_kicker') }}</span>
-                    <h2>{{ __('public.home.experience_title') }}</h2>
-                    <p>{{ $hotelSetting->description_long ?: __('public.home.experience_default_copy') }}</p>
-                    <div class="signature-points">
-                        <span><i class="bi bi-check2-circle"></i> {{ __('public.home.experience_point_1') }}</span>
-                        <span><i class="bi bi-wallet2"></i> {{ __('public.home.experience_point_2') }}</span>
-                        <span><i class="bi bi-translate"></i> {{ __('public.home.experience_point_3') }}</span>
+            <div class="home-story-grid" data-reveal>
+                <div class="home-story-left">
+                    <div class="home-story-photo home-story-photo--primary">
+                        @if ($homeStoryPrimaryImage)
+                            <img src="{{ $homeStoryPrimaryImage }}" alt="{{ $hotelSetting->home_story_kicker ?: $hotelSetting->hotel_name }}" loading="lazy">
+                        @else
+                            <div class="placeholder-tile large"><i class="fa-regular fa-image"></i></div>
+                        @endif
+                    </div>
+                    <div class="home-story-stats">
+                        @foreach ($homeStoryStats as $stat)
+                            <div class="home-story-stat">
+                                <strong>{{ $stat['value'] }}<span>{{ $stat['suffix'] }}</span></strong>
+                                <small>{{ $stat['label'] }}</small>
+                            </div>
+                        @endforeach
                     </div>
                 </div>
-                <div class="signature-media">
-                    @if ($coverImage)
-                        <img src="{{ $coverImage }}" alt="{{ $hotelSetting->hotel_name }}">
-                    @elseif ($logoImage)
-                        <img src="{{ $logoImage }}" alt="{{ $hotelSetting->hotel_name }}">
-                    @else
-                        <div class="placeholder-tile large"><i class="bi bi-stars"></i></div>
-                    @endif
-                    <div class="signature-media-card">
-                        <span>Diseño orientado a conversion</span>
-                        <strong>Reserva, confirma y acompana al huesped con una experiencia mas premium.</strong>
+
+                <div class="home-story-main">
+                    <div class="home-story-heading">
+                        <span class="home-story-line"></span>
+                        <span>{{ $hotelSetting->home_story_kicker ?: 'Villa Imperial de Potosi' }}</span>
+                    </div>
+                    <div class="home-story-copy-grid">
+                        <h2>
+                            <span>{{ $hotelSetting->home_story_title ?: 'El plan perfecto' }}</span>
+                            <em>{{ $hotelSetting->home_story_highlight ?: 'historia y descanso.' }}</em>
+                        </h2>
+                        <p>{{ $hotelSetting->home_story_text ?: 'En el corazon de Potosi, cada rincon cuenta historia y combina riqueza cultural con la tranquilidad perfecta para descansar.' }}</p>
+                    </div>
+                    <div class="home-story-photo home-story-photo--secondary">
+                        @if ($homeStorySecondaryImage)
+                            <img src="{{ $homeStorySecondaryImage }}" alt="{{ $hotelSetting->home_story_highlight ?: $hotelSetting->hotel_name }}" loading="lazy">
+                        @else
+                            <div class="placeholder-tile large"><i class="fa-regular fa-image"></i></div>
+                        @endif
+                        @if ($hotelSetting->home_story_button_label || $homeStoryButtonUrl)
+                            <a href="{{ $homeStoryButtonUrl }}" class="home-story-info-button">
+                                <span>{{ $hotelSetting->home_story_button_label ?: 'Mas informacion' }}</span>
+                                <i class="fa-solid fa-arrow-down-left"></i>
+                            </a>
+                        @endif
                     </div>
                 </div>
             </div>
+        </div>
+    </section>
 
-            <div class="feature-banner-grid">
-                <article class="feature-banner feature-banner-dark" data-reveal>
-                    <span class="section-kicker">{{ __('public.home.feature_1_kicker') }}</span>
-                    <h3>{{ __('public.home.feature_1_title') }}</h3>
-                    <p>{{ __('public.home.feature_1_text') }}</p>
-                </article>
-                <article class="feature-banner" data-reveal>
-                    <span class="section-kicker">{{ __('public.home.feature_2_kicker') }}</span>
-                    <h3>{{ __('public.home.feature_2_title') }}</h3>
-                </article>
-                <article class="feature-banner" data-reveal>
-                    <span class="section-kicker">{{ __('public.home.feature_3_kicker') }}</span>
-                    <h3>{{ __('public.home.feature_3_title') }}</h3>
-                </article>
-            </div>
-
+    {{--
             <div class="editorial-grid">
                 <article class="editorial-card editorial-card-large" data-reveal>
                     <span class="section-kicker">{{ __('public.home.why_choose_kicker') }}</span>
@@ -267,7 +277,7 @@
 
     --}}
 
-    <section class="section-block section-soft home-sales-rooms">
+    <section id="habitaciones" class="section-block section-soft home-sales-rooms">
         <div class="container">
             @if (($availableRoomsByType ?? collect())->isNotEmpty())
                 <div class="section-heading section-heading-split">
@@ -277,12 +287,11 @@
                         <p>{{ __('public.home.available_rooms_text') }}</p>
                     </div>
                     <div class="home-sales-rooms__cta">
-                        <span><i class="bi bi-shield-check"></i> {{ __('public.home.rooms_sales_note') }}</span>
                         <a href="{{ route('public.rooms.index') }}" class="btn btn-public-outline">{{ __('public.home.view_all_rooms') }}</a>
                     </div>
                 </div>
 
-                <div class="home-room-type-showcase" data-reveal>
+                <div class="home-room-type-showcase">
                     @foreach ($availableRoomsByType as $group)
                         @php
                             $roomType = $group['roomType'];
@@ -301,9 +310,9 @@
                                     <p>{{ \Illuminate\Support\Str::limit($roomType?->description ?: __('public.home.room_card_fallback'), 130) }}</p>
                                 </div>
                                 <div class="home-room-type-block__meta">
-                                    <span><i class="bi bi-stars"></i> {{ __('public.home.direct_booking_badge') }}</span>
-                                    <span><i class="bi bi-door-open"></i> {{ __('public.home.available_count', ['count' => $group['available_count']]) }}</span>
-                                    <span><i class="bi bi-people"></i> {{ __('public.home.max_guests', ['count' => $roomType?->max_guests ?? 0]) }}</span>
+                                    <span><i class="fa-solid fa-wand-magic-sparkles"></i> {{ __('public.home.direct_booking_badge') }}</span>
+                                    <span><i class="fa-solid fa-door-open"></i> {{ __('public.home.available_count', ['count' => $group['available_count']]) }}</span>
+                                    <span><i class="fa-solid fa-users"></i> {{ __('public.home.max_guests', ['count' => $roomType?->max_guests ?? 0]) }}</span>
                                     @if ($roomType?->public_promotion)
                                         <span class="promo-badge">{{ $roomType->public_promotion->name }} - {{ $promotionLabel }}</span>
                                     @endif
@@ -328,10 +337,10 @@
                                                     @endforeach
                                                 </div>
                                             @else
-                                                <div class="placeholder-tile"><i class="bi bi-image"></i></div>
+                                                <div class="placeholder-tile"><i class="fa-regular fa-image"></i></div>
                                             @endif
                                             <span>{{ __('public.home.ready_available') }}</span>
-                                            <em><i class="bi bi-images"></i> {{ __('public.home.photo_gallery_badge') }}</em>
+                                            <em><i class="fa-regular fa-images"></i> {{ __('public.home.photo_gallery_badge') }}</em>
                                         </div>
                                         <div class="home-room-card__body">
                                             <small>{{ __('public.home.physical_room') }}</small>
@@ -341,9 +350,9 @@
                                             @endif
                                             <p>{{ \Illuminate\Support\Str::limit($room->description ?: ($roomType?->description ?: __('public.home.room_card_fallback')), 78) }}</p>
                                             <div class="home-room-card__actions">
-                                                <a href="{{ route('public.booking.create', ['room_id' => $room->id]) }}" class="btn btn-public-primary btn-sm">{{ __('public.home.book_this_room') }}</a>
+                                                <a href="{{ route('public.booking.create', ['room_id' => $room->id]) }}" class="btn btn-public-primary btn-sm"><i class="fa-solid fa-calendar-plus me-2"></i>{{ __('public.home.book_this_room') }}</a>
                                                 @if ($roomType)
-                                                    <a href="{{ route('public.rooms.show', $roomType) }}" class="btn btn-public-outline btn-sm">{{ __('public.home.detail') }}</a>
+                                                    <a href="{{ route('public.rooms.show', $roomType) }}" class="btn btn-public-outline btn-sm"><i class="fa-solid fa-circle-info me-2"></i>{{ __('public.home.detail') }}</a>
                                                 @endif
                                             </div>
                                         </div>
@@ -358,14 +367,14 @@
         </div>
     </section>
 
-    <section class="section-block">
+    <section class="section-block home-promotions-section">
         <div class="container">
             <div class="section-heading section-heading-split">
                 <div>
                     <span class="section-kicker">{{ __('public.home.promotions_kicker') }}</span>
                     <h2>{{ __('public.home.promotions_title') }}</h2>
                 </div>
-                <a href="{{ route('public.promotions.index') }}" class="btn btn-public-outline">{{ __('public.home.view_promotions') }}</a>
+                <a href="{{ route('public.promotions.index') }}" class="btn btn-public-outline"><i class="fa-solid fa-tags me-2"></i>{{ __('public.home.view_promotions') }}</a>
             </div>
             <div class="mosaic-grid">
                 @forelse ($activePromotions as $promotion)
@@ -377,11 +386,11 @@
                         );
                     @endphp
                     <article class="mosaic-card" data-reveal>
-                        <span class="promo-badge">{{ $promotion->discount_type === 'percentage' ? rtrim(rtrim(number_format((float) $promotion->discount_value, 2, '.', ''), '0'), '.').'%' : 'Descuento directo' }} {{ __('public.home.discount_suffix') }}</span>
+                        <span class="promo-badge"><i class="fa-solid fa-ticket me-2"></i>{{ $promotion->discount_type === 'percentage' ? rtrim(rtrim(number_format((float) $promotion->discount_value, 2, '.', ''), '0'), '.').'%' : 'Descuento directo' }} {{ __('public.home.discount_suffix') }}</span>
                         <h3>{{ $promotion->name }}</h3>
                         <p>{{ $publicPromotionDescription }}</p>
                         <div class="promotion-dates">
-                            {{ __('public.promotions.validity') }}:
+                            <i class="fa-regular fa-calendar-days me-1"></i>{{ __('public.promotions.validity') }}:
                             {{ $promotion->starts_at ? $promotion->starts_at->format('d/m/Y') : __('public.promotions.immediate') }}
                             -
                             {{ $promotion->ends_at ? $promotion->ends_at->format('d/m/Y') : __('public.promotions.no_limit') }}
@@ -392,73 +401,6 @@
                 @endforelse
             </div>
 
-            <div class="booking-split-callout" data-reveal>
-                <div class="booking-split-copy">
-                    <span class="section-kicker">{{ __('public.home.booking_callout_kicker') }}</span>
-                    <h2>{{ __('public.home.booking_callout_title') }}</h2>
-                    <p>{{ __('public.home.booking_callout_text') }}</p>
-                </div>
-                <div class="booking-split-actions">
-                    <a href="{{ route('public.booking.create') }}" class="btn btn-public-primary">{{ __('public.home.start_booking') }}</a>
-                    @if ($whatsAppUrl)
-                        <a href="{{ $whatsAppUrl }}" target="_blank" rel="noopener" class="btn btn-public-ghost">{{ __('public.home.contact_whatsapp') }}</a>
-                    @endif
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <section class="section-block">
-        <div class="container">
-            <div class="luxury-quote-panel" data-reveal>
-                <div class="luxury-quote-copy">
-                    <span class="section-kicker">{{ __('public.home.presentation_kicker') }}</span>
-                    <h2>{{ __('public.home.presentation_title') }}</h2>
-                    <p>{{ __('public.home.presentation_text') }}</p>
-                </div>
-                <div class="luxury-quote-badge">
-                    <strong>100%</strong>
-                    <span>{{ __('public.home.presentation_badge') }}</span>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <section class="section-block">
-        <div class="container">
-            <div class="contact-panel premium-contact-panel" data-reveal>
-                <div>
-                    <span class="section-kicker">{{ __('public.home.quick_contact_kicker') }}</span>
-                    <h2>{{ __('public.home.quick_contact_title') }}</h2>
-                    <div class="contact-grid">
-                        @if ($hotelSetting->whatsapp)<div><strong>{{ __('public.contact.whatsapp') }}</strong><span>{{ $hotelSetting->whatsapp }}</span></div>@endif
-                        @if ($hotelSetting->phone)<div><strong>{{ __('public.contact.phone') }}</strong><span>{{ $hotelSetting->phone }}</span></div>@endif
-                        @if ($hotelSetting->email)<div><strong>{{ __('public.contact.email') }}</strong><span>{{ $hotelSetting->email }}</span></div>@endif
-                        <div><strong>{{ __('public.home.address_label') }}</strong><span>{{ trim(collect([$hotelSetting->address, $hotelSetting->city, $hotelSetting->country])->filter()->implode(', ')) ?: 'Potosi, Bolivia' }}</span></div>
-                    </div>
-                </div>
-                <div class="contact-actions">
-                    <a href="{{ route('public.booking.create') }}" class="btn btn-public-primary">{{ __('public.home.book_online') }}</a>
-                    @if ($whatsAppUrl)
-                        <a href="{{ $whatsAppUrl }}" target="_blank" rel="noopener" class="btn btn-public-ghost">{{ __('public.contact.whatsapp') }}</a>
-                    @endif
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <section class="section-block cta-strip">
-        <div class="container cta-strip-inner">
-            <div>
-                <span class="section-kicker">{{ __('public.home.cta_kicker') }}</span>
-                <h2>{{ __('public.home.cta_title') }}</h2>
-            </div>
-            <div class="hero-actions">
-                <a href="{{ route('public.booking.create') }}" class="btn btn-public-primary">{{ __('public.home.start_booking') }}</a>
-                @if ($whatsAppUrl)
-                    <a href="{{ $whatsAppUrl }}" target="_blank" rel="noopener" class="btn btn-public-outline">{{ __('public.rooms.book_whatsapp') }}</a>
-                @endif
-            </div>
         </div>
     </section>
 @endsection

@@ -30,7 +30,7 @@ return [
         'whatsapp_aria' => 'Contato pelo WhatsApp',
     ],
     'home' => [
-        'hero_kicker' => 'Hostel boutique em :city',
+        'hero_kicker' => 'Hospedagem em :city, :country',
         'view_rooms' => 'Ver quartos',
         'contact_whatsapp' => 'Falar no WhatsApp',
         'available_rooms' => 'Quartos disponiveis',

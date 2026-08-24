@@ -164,7 +164,12 @@
                     <strong>Guia rapida</strong>
                     <small>Llena este paso y presiona <b>Siguiente</b>. El sistema revisa disponibilidad automaticamente.</small>
                 </div>
-                <a href="#public-booking-form" class="booking-touch-link">Empezar ahora</a>
+                <div class="booking-touch-actions">
+                    <button type="button" class="booking-touch-link booking-guided-start-button" data-start-booking-guide>
+                        <i class="fa-solid fa-route me-2"></i>Vista guiada
+                    </button>
+                    <a href="#public-booking-form" class="booking-touch-link">Empezar ahora</a>
+                </div>
             </div>
 
             @if ($errors->any())
@@ -228,6 +233,42 @@
                         <strong>{{ __('public.booking.confirmation_title') }}</strong>
                         <small>{{ __('public.booking.accept_terms_label') }}</small>
                     </div>
+                </div>
+            </div>
+
+            <div class="booking-guided-overlay d-none" id="booking-guided-overlay" aria-hidden="true"></div>
+            <div class="booking-guide-prompt d-none" id="booking-guide-prompt" role="dialog" aria-modal="true" aria-labelledby="booking-guide-prompt-title">
+                <div class="booking-guide-prompt-backdrop" data-close-guide-prompt></div>
+                <div class="booking-guide-prompt-card">
+                    <span class="booking-guide-prompt-icon">
+                        <i class="fa-solid fa-route"></i>
+                    </span>
+                    <span class="section-kicker">Ayuda opcional</span>
+                    <h3 id="booking-guide-prompt-title">¿Deseas usar la vista guiada?</h3>
+                    <p>Si activas esta opcion, la pantalla se oscurecera y te indicaremos exactamente que hacer en cada paso de la reserva.</p>
+                    <div class="booking-guide-prompt-actions">
+                        <button type="button" class="btn btn-public-ghost" data-close-guide-prompt>No, continuar normal</button>
+                        <button type="button" class="btn btn-public-primary" data-accept-guide-prompt>
+                            Si, guiarme <i class="fa-solid fa-arrow-right ms-2"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="booking-guided-card d-none" id="booking-guided-card" role="dialog" aria-modal="true" aria-labelledby="booking-guided-title">
+                <button type="button" class="booking-guided-close" data-close-booking-guide aria-label="Cerrar vista guiada">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+                <span class="section-kicker" id="booking-guided-kicker">Vista guiada</span>
+                <h3 id="booking-guided-title">Te acompanamos paso a paso</h3>
+                <p id="booking-guided-text">Sigue las indicaciones y presiona Siguiente cuando termines cada bloque.</p>
+                <div class="booking-guided-progress" id="booking-guided-progress">Paso 1 de 5</div>
+                <div class="booking-guided-actions">
+                    <button type="button" class="btn btn-public-ghost" data-guide-prev>
+                        <i class="fa-solid fa-arrow-left me-2"></i>Atras
+                    </button>
+                    <button type="button" class="btn btn-public-primary" data-guide-next>
+                        Siguiente <i class="fa-solid fa-arrow-right ms-2"></i>
+                    </button>
                 </div>
             </div>
 
@@ -808,6 +849,19 @@
             const stepPanels = Array.from(document.querySelectorAll('[data-booking-step]'));
             const nextButtons = document.querySelectorAll('[data-step-next]');
             const prevButtons = document.querySelectorAll('[data-step-prev]');
+            const guidedOverlay = document.getElementById('booking-guided-overlay');
+            const guidedCard = document.getElementById('booking-guided-card');
+            const guidedKicker = document.getElementById('booking-guided-kicker');
+            const guidedTitle = document.getElementById('booking-guided-title');
+            const guidedText = document.getElementById('booking-guided-text');
+            const guidedProgress = document.getElementById('booking-guided-progress');
+            const startGuidedButtons = document.querySelectorAll('[data-start-booking-guide]');
+            const closeGuidedButtons = document.querySelectorAll('[data-close-booking-guide]');
+            const guidedNextButton = document.querySelector('[data-guide-next]');
+            const guidedPrevButton = document.querySelector('[data-guide-prev]');
+            const guidePrompt = document.getElementById('booking-guide-prompt');
+            const guidePromptAccept = document.querySelector('[data-accept-guide-prompt]');
+            const guidePromptCloseButtons = document.querySelectorAll('[data-close-guide-prompt]');
 
             const summary = {
                 dates: document.getElementById('summary-dates'),
@@ -873,6 +927,34 @@
             let availabilityTimeout = null;
             let currentStep = 0;
             let currentQuote = null;
+            let guidedMode = false;
+            const guidedSteps = [
+                {
+                    kicker: 'Paso 1 de 5',
+                    title: 'Primero escribe las fechas y personas',
+                    text: 'Selecciona entrada, salida, adultos y ninos. Si son mas personas, el sistema buscara una habitacion que se adapte mejor.',
+                },
+                {
+                    kicker: 'Paso 2 de 5',
+                    title: 'Ahora elige una habitacion disponible',
+                    text: 'Aqui solo se muestran habitaciones libres para tus fechas. Toca la habitacion que quieres solicitar y luego presiona Siguiente.',
+                },
+                {
+                    kicker: 'Paso 3 de 5',
+                    title: 'Escribe tus datos de contacto',
+                    text: 'Pon tu nombre, nacionalidad, ciudad y WhatsApp. Estos datos ayudan al hotel a confirmar tu reserva sin confusiones.',
+                },
+                {
+                    kicker: 'Paso 4 de 5',
+                    title: 'Selecciona como pagar y sube el comprobante',
+                    text: 'El sistema te mostrara el metodo correcto, el monto minimo y el QR o datos bancarios. Luego sube tu voucher.',
+                },
+                {
+                    kicker: 'Paso 5 de 5',
+                    title: 'Revisa todo antes de enviar',
+                    text: 'Confirma que fechas, habitacion y pago esten correctos. Marca la confirmacion y envia tu solicitud al hotel.',
+                },
+            ];
 
             const setAvailabilityMessage = (message) => {
                 availabilityStatus.textContent = message;
@@ -1217,11 +1299,65 @@
 
                 wizardCurrentStepLabel.textContent = stepPanels[currentStep]?.dataset.stepLabel ?? '';
                 window.scrollTo({ top: 0, behavior: 'smooth' });
+                updateGuidedUi();
             };
 
             const setStep = (index) => {
                 currentStep = Math.max(0, Math.min(index, stepPanels.length - 1));
                 updateWizardUi();
+            };
+
+            const activeStepPanel = () => stepPanels[currentStep] ?? null;
+
+            const updateGuidedUi = () => {
+                if (!guidedMode || !guidedCard || !guidedOverlay) {
+                    return;
+                }
+
+                const guide = guidedSteps[currentStep] ?? guidedSteps[0];
+                guidedKicker.textContent = guide.kicker;
+                guidedTitle.textContent = guide.title;
+                guidedText.textContent = guide.text;
+                guidedProgress.textContent = `Paso ${currentStep + 1} de ${stepPanels.length}`;
+                guidedPrevButton.disabled = currentStep === 0;
+                guidedNextButton.innerHTML = currentStep >= stepPanels.length - 1
+                    ? 'Listo, cerrar <i class="fa-solid fa-check ms-2"></i>'
+                    : 'Siguiente <i class="fa-solid fa-arrow-right ms-2"></i>';
+
+                const panel = activeStepPanel();
+                if (panel) {
+                    const rect = panel.getBoundingClientRect();
+                    document.documentElement.style.setProperty('--guide-x', `${rect.left + rect.width / 2}px`);
+                    document.documentElement.style.setProperty('--guide-y', `${rect.top + Math.min(rect.height / 2, 260)}px`);
+                }
+            };
+
+            const openGuidedMode = () => {
+                guidedMode = true;
+                guidedOverlay?.classList.remove('d-none');
+                guidedOverlay?.setAttribute('aria-hidden', 'false');
+                guidedCard?.classList.remove('d-none');
+                document.body.classList.add('booking-guided-mode');
+                activeStepPanel()?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                updateGuidedUi();
+            };
+
+            const closeGuidedMode = () => {
+                guidedMode = false;
+                guidedOverlay?.classList.add('d-none');
+                guidedOverlay?.setAttribute('aria-hidden', 'true');
+                guidedCard?.classList.add('d-none');
+                document.body.classList.remove('booking-guided-mode');
+            };
+
+            const openGuidePrompt = () => {
+                guidePrompt?.classList.remove('d-none');
+                document.body.classList.add('overflow-hidden');
+            };
+
+            const closeGuidePrompt = () => {
+                guidePrompt?.classList.add('d-none');
+                document.body.classList.remove('overflow-hidden');
             };
 
             const syncAcceptTermsState = () => {
@@ -1643,8 +1779,62 @@
             document.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape') {
                     closeQrModal();
+                    closeGuidedMode();
+                    closeGuidePrompt();
                 }
             });
+
+            guidePromptAccept?.addEventListener('click', () => {
+                closeGuidePrompt();
+                openGuidedMode();
+            });
+
+            guidePromptCloseButtons.forEach((button) => {
+                button.addEventListener('click', closeGuidePrompt);
+            });
+
+            startGuidedButtons.forEach((button) => {
+                button.addEventListener('click', openGuidedMode);
+            });
+
+            closeGuidedButtons.forEach((button) => {
+                button.addEventListener('click', closeGuidedMode);
+            });
+
+            guidedOverlay?.addEventListener('click', closeGuidedMode);
+
+            guidedNextButton?.addEventListener('click', async () => {
+                if (currentStep >= stepPanels.length - 1) {
+                    closeGuidedMode();
+                    return;
+                }
+
+                const activeNextButton = activeStepPanel()?.querySelector('[data-step-next]');
+
+                if (activeNextButton) {
+                    activeNextButton.click();
+                    return;
+                }
+
+                const canContinue = await validateCurrentStep();
+
+                if (canContinue) {
+                    setStep(currentStep + 1);
+                }
+            });
+
+            guidedPrevButton?.addEventListener('click', () => {
+                const activePrevButton = activeStepPanel()?.querySelector('[data-step-prev]');
+
+                if (activePrevButton) {
+                    activePrevButton.click();
+                    return;
+                }
+
+                setStep(currentStep - 1);
+            });
+
+            window.addEventListener('resize', updateGuidedUi, { passive: true });
 
             nextButtons.forEach((button) => {
                 button.addEventListener('click', async () => {
@@ -1814,6 +2004,7 @@
             syncPaymentMethodSummary();
             syncPaymentGuides();
             syncAcceptTermsState();
+            window.setTimeout(openGuidePrompt, 450);
         });
     </script>
 @endpush

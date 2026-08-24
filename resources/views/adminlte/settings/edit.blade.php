@@ -14,6 +14,8 @@
         $hotelSetting->hero_video,
         $hotelSetting->hero_video_url,
         $hotelSetting->mobile_hero_image,
+        $hotelSetting->home_story_image_primary,
+        $hotelSetting->home_story_image_secondary,
         $hotelSetting->digital_wallet_qr_image,
         $hotelSetting->bank_qr_image,
     ])->filter(fn ($value) => filled($value))->count();
@@ -28,6 +30,11 @@
         ->values();
     $configuredCurrencies = collect(old('enabled_currencies', $hotelSetting->currencyDefinitions()))
         ->filter(fn ($currency) => is_array($currency))
+        ->values();
+    $homeStoryStats = collect(old('home_story_stats', $hotelSetting->homeStoryStats()))
+        ->filter(fn ($stat) => is_array($stat))
+        ->pad(4, [])
+        ->take(4)
         ->values();
     $socialNetworkOptions = collect([
         ['label' => 'Facebook', 'icon' => 'bi-facebook'],
@@ -88,8 +95,8 @@
                 <div class="settings-stat-card is-media">
                     <i class="bi bi-images"></i>
                     <span>Medios</span>
-                    <strong>{{ $configuredMedia }}/7</strong>
-                    <small>Logo, portada, video, movil y QR</small>
+                    <strong>{{ $configuredMedia }}/9</strong>
+                    <small>Logo, portada, video, editorial, movil y QR</small>
                 </div>
             </div>
             <div class="col-md-6 col-xl-3">
@@ -307,6 +314,138 @@
                             <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
                                 <small class="text-muted">Recomendado para mejorar velocidad y consumo de datos en celulares.</small>
                                 <button type="button" class="btn btn-outline-danger btn-sm" data-clear-trigger @disabled(blank($hotelSetting->mobile_hero_image))>Quitar</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </x-adminlte-card>
+        </div>
+
+        <div class="col-12">
+            <x-adminlte-card title="Seccion editorial de portada" icon="bi bi-layout-text-window-reverse">
+                <div class="row g-3 align-items-stretch">
+                    <div class="col-xl-7">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="home_story_kicker">Etiqueta superior</label>
+                                <input type="text" id="home_story_kicker" name="home_story_kicker" class="form-control @error('home_story_kicker') is-invalid @enderror" value="{{ old('home_story_kicker', $hotelSetting->home_story_kicker) }}" placeholder="Villa Imperial de Potosi">
+                                @error('home_story_kicker')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="home_story_button_label">Texto del boton</label>
+                                <input type="text" id="home_story_button_label" name="home_story_button_label" class="form-control @error('home_story_button_label') is-invalid @enderror" value="{{ old('home_story_button_label', $hotelSetting->home_story_button_label) }}" placeholder="Mas informacion">
+                                @error('home_story_button_label')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="home_story_title">Titulo principal</label>
+                                <input type="text" id="home_story_title" name="home_story_title" class="form-control @error('home_story_title') is-invalid @enderror" value="{{ old('home_story_title', $hotelSetting->home_story_title) }}" placeholder="El plan perfecto">
+                                @error('home_story_title')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="home_story_highlight">Texto destacado</label>
+                                <input type="text" id="home_story_highlight" name="home_story_highlight" class="form-control @error('home_story_highlight') is-invalid @enderror" value="{{ old('home_story_highlight', $hotelSetting->home_story_highlight) }}" placeholder="historia y descanso.">
+                                @error('home_story_highlight')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="home_story_text">Descripcion lateral</label>
+                                <textarea id="home_story_text" name="home_story_text" rows="4" class="form-control @error('home_story_text') is-invalid @enderror" placeholder="En el corazon de Potosi...">{{ old('home_story_text', $hotelSetting->home_story_text) }}</textarea>
+                                @error('home_story_text')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="home_story_button_url">Enlace del boton</label>
+                                <input type="text" id="home_story_button_url" name="home_story_button_url" class="form-control @error('home_story_button_url') is-invalid @enderror" value="{{ old('home_story_button_url', $hotelSetting->home_story_button_url) }}" placeholder="#habitaciones o https://...">
+                                @error('home_story_button_url')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                                <small class="text-muted">Puede ser un enlace interno como #habitaciones o una URL completa.</small>
+                            </div>
+                        </div>
+
+                        <div class="home-story-admin-stats mt-3">
+                            @foreach ($homeStoryStats as $index => $stat)
+                                <div class="home-story-admin-stat">
+                                    <div class="row g-2">
+                                        <div class="col-5">
+                                            <label class="form-label" for="home_story_stats_{{ $index }}_value">Numero</label>
+                                            <input type="text" id="home_story_stats_{{ $index }}_value" name="home_story_stats[{{ $index }}][value]" class="form-control" value="{{ old("home_story_stats.$index.value", $stat['value'] ?? '') }}" placeholder="25">
+                                        </div>
+                                        <div class="col-3">
+                                            <label class="form-label" for="home_story_stats_{{ $index }}_suffix">Sufijo</label>
+                                            <input type="text" id="home_story_stats_{{ $index }}_suffix" name="home_story_stats[{{ $index }}][suffix]" class="form-control" value="{{ old("home_story_stats.$index.suffix", $stat['suffix'] ?? '') }}" placeholder="+">
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label" for="home_story_stats_{{ $index }}_label">Texto</label>
+                                            <input type="text" id="home_story_stats_{{ $index }}_label" name="home_story_stats[{{ $index }}][label]" class="form-control" value="{{ old("home_story_stats.$index.label", $stat['label'] ?? '') }}" placeholder="Anos de excelencia">
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    <div class="col-xl-5">
+                        <div class="row g-3">
+                            <div class="col-md-6 col-xl-12">
+                                <label class="form-label" for="home_story_image_primary">Foto principal vertical</label>
+                                <input type="file" id="home_story_image_primary" name="home_story_image_primary" class="form-control @error('home_story_image_primary') is-invalid @enderror" accept=".jpg,.jpeg,.png,.webp">
+                                @error('home_story_image_primary')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                                @php($homeStoryPrimaryStatus = $mediaStatus($hotelSetting->home_story_image_primary))
+                                <div class="media-config-card mt-2" data-media-card>
+                                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                        <strong>Foto vertical actual</strong>
+                                        <span class="badge rounded-pill {{ $homeStoryPrimaryStatus['class'] }}" data-media-status>{{ $homeStoryPrimaryStatus['label'] }}</span>
+                                    </div>
+                                    <div class="media-preview media-preview--story-primary text-center">
+                                        @if ($imagePreview($hotelSetting->home_story_image_primary))
+                                            <img src="{{ $imagePreview($hotelSetting->home_story_image_primary) }}" alt="Foto principal editorial" data-preview-image>
+                                        @else
+                                            <span class="text-muted" data-preview-empty>Sin imagen cargada</span>
+                                        @endif
+                                    </div>
+                                    <input type="hidden" name="clear_home_story_image_primary" value="0" data-clear-input>
+                                    <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
+                                        <small class="text-muted">Recomendado: foto de ciudad, fachada o vista vertical.</small>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" data-clear-trigger @disabled(blank($hotelSetting->home_story_image_primary))>Quitar</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-xl-12">
+                                <label class="form-label" for="home_story_image_secondary">Foto secundaria horizontal</label>
+                                <input type="file" id="home_story_image_secondary" name="home_story_image_secondary" class="form-control @error('home_story_image_secondary') is-invalid @enderror" accept=".jpg,.jpeg,.png,.webp">
+                                @error('home_story_image_secondary')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                                @php($homeStorySecondaryStatus = $mediaStatus($hotelSetting->home_story_image_secondary))
+                                <div class="media-config-card mt-2" data-media-card>
+                                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                        <strong>Foto horizontal actual</strong>
+                                        <span class="badge rounded-pill {{ $homeStorySecondaryStatus['class'] }}" data-media-status>{{ $homeStorySecondaryStatus['label'] }}</span>
+                                    </div>
+                                    <div class="media-preview media-preview--story-secondary text-center">
+                                        @if ($imagePreview($hotelSetting->home_story_image_secondary))
+                                            <img src="{{ $imagePreview($hotelSetting->home_story_image_secondary) }}" alt="Foto secundaria editorial" data-preview-image>
+                                        @else
+                                            <span class="text-muted" data-preview-empty>Sin imagen cargada</span>
+                                        @endif
+                                    </div>
+                                    <input type="hidden" name="clear_home_story_image_secondary" value="0" data-clear-input>
+                                    <div class="d-flex justify-content-between align-items-center gap-2 mt-3">
+                                        <small class="text-muted">Recomendado: desayuno, habitacion, patio o experiencia.</small>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" data-clear-trigger @disabled(blank($hotelSetting->home_story_image_secondary))>Quitar</button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1448,6 +1587,22 @@
             font-size: .9rem;
         }
 
+        .home-story-admin-stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: .8rem;
+        }
+
+        .home-story-admin-stat {
+            padding: .95rem;
+            border: 1px solid rgba(15, 23, 42, .08);
+            border-radius: 1.1rem;
+            background:
+                radial-gradient(circle at top right, rgba(214, 162, 61, .1), transparent 42%),
+                #fff;
+            box-shadow: 0 14px 34px rgba(15, 23, 42, .05);
+        }
+
         .theme-editor-kicker {
             display: inline-flex;
             margin-bottom: .2rem;
@@ -2078,7 +2233,10 @@
         }
 
         .media-preview {
+            position: relative;
+            width: 100%;
             min-height: 140px;
+            max-width: 100%;
             border: 1px dashed rgba(15, 23, 42, .16);
             border-radius: 18px;
             padding: 0.85rem;
@@ -2086,11 +2244,44 @@
             align-items: center;
             justify-content: center;
             background: rgba(248, 250, 252, .9);
+            overflow: hidden;
         }
 
         .media-preview img,
         .media-preview video {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            max-height: 220px;
+            border-radius: 14px;
+            object-fit: contain;
+            object-position: center;
             box-shadow: 0 12px 28px rgba(15, 23, 42, .14);
+        }
+
+        .media-preview--story-primary {
+            min-height: 260px;
+            max-height: 340px;
+        }
+
+        .media-preview--story-secondary {
+            min-height: 220px;
+            max-height: 300px;
+        }
+
+        .media-preview--story-primary img,
+        .media-preview--story-secondary img {
+            height: 100%;
+            max-height: none;
+            object-fit: cover;
+        }
+
+        .media-preview--story-primary img {
+            aspect-ratio: 4 / 5;
+        }
+
+        .media-preview--story-secondary img {
+            aspect-ratio: 16 / 9;
         }
 
         .media-preview--circle {
@@ -2137,6 +2328,10 @@
                 flex-direction: column;
             }
 
+            .home-story-admin-stats {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
             .settings-save-btn {
                 width: 100%;
             }
@@ -2153,6 +2348,10 @@
 
             .settings-hero {
                 padding: 1.1rem;
+            }
+
+            .home-story-admin-stats {
+                grid-template-columns: 1fr;
             }
         }
     </style>

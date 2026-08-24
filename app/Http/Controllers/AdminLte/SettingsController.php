@@ -82,6 +82,20 @@ class SettingsController extends Controller
             'hotel/mobile-hero',
             (bool) ($validated['clear_mobile_hero_image'] ?? false)
         );
+        $validated['home_story_image_primary'] = $this->syncUpload(
+            $request,
+            'home_story_image_primary',
+            $hotelSetting->home_story_image_primary,
+            'hotel/home-story',
+            (bool) ($validated['clear_home_story_image_primary'] ?? false)
+        );
+        $validated['home_story_image_secondary'] = $this->syncUpload(
+            $request,
+            'home_story_image_secondary',
+            $hotelSetting->home_story_image_secondary,
+            'hotel/home-story',
+            (bool) ($validated['clear_home_story_image_secondary'] ?? false)
+        );
         $validated['payment_qr_image'] = $this->syncUpload(
             $request,
             'payment_qr_image',
@@ -109,6 +123,7 @@ class SettingsController extends Controller
         $validated['contact_people'] = $this->normalizeContactPeople($request, $hotelSetting, $validated['contact_people'] ?? []);
         $validated['contact_emails'] = $this->normalizeContactEmails($validated['contact_emails'] ?? []);
         $validated['social_links'] = $this->normalizeSocialLinks($validated['social_links'] ?? []);
+        $validated['home_story_stats'] = $this->normalizeHomeStoryStats($validated['home_story_stats'] ?? []);
         $validated['is_active'] = (bool) ($validated['is_active'] ?? $hotelSetting->is_active ?? true);
         unset(
             $validated['clear_logo'],
@@ -117,6 +132,8 @@ class SettingsController extends Controller
             $validated['clear_hero_video'],
             $validated['clear_hero_video_url'],
             $validated['clear_mobile_hero_image'],
+            $validated['clear_home_story_image_primary'],
+            $validated['clear_home_story_image_secondary'],
             $validated['clear_payment_qr_image'],
             $validated['clear_digital_wallet_qr_image'],
             $validated['clear_bank_qr_image'],
@@ -245,6 +262,31 @@ class SettingsController extends Controller
                     'email' => $email,
                 ];
             })
+            ->values()
+            ->all();
+    }
+
+    private function normalizeHomeStoryStats(array $stats): array
+    {
+        return collect($stats)
+            ->filter(fn (mixed $stat): bool => is_array($stat))
+            ->map(function (array $stat): ?array {
+                $value = trim((string) ($stat['value'] ?? ''));
+                $suffix = trim((string) ($stat['suffix'] ?? ''));
+                $label = trim((string) ($stat['label'] ?? ''));
+
+                if ($value === '' && $suffix === '' && $label === '') {
+                    return null;
+                }
+
+                return [
+                    'value' => $value !== '' ? $value : '0',
+                    'suffix' => $suffix,
+                    'label' => $label !== '' ? $label : 'Dato destacado',
+                ];
+            })
+            ->filter()
+            ->take(4)
             ->values()
             ->all();
     }
