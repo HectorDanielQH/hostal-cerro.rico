@@ -36,6 +36,17 @@
         ->pad(4, [])
         ->take(4)
         ->values();
+    $facilityItems = collect(old('facility_gallery', $hotelSetting->facility_gallery ?? []))
+        ->filter(fn ($item) => is_array($item))
+        ->values();
+    if ($facilityItems->isEmpty()) {
+        $facilityItems = collect([
+            ['title' => 'Fachada del hostal', 'description' => ''],
+            ['title' => 'Recepcion', 'description' => ''],
+            ['title' => 'Lobby', 'description' => ''],
+            ['title' => 'Comedor', 'description' => ''],
+        ]);
+    }
     $socialNetworkOptions = collect([
         ['label' => 'Facebook', 'icon' => 'bi-facebook'],
         ['label' => 'Instagram', 'icon' => 'bi-instagram'],
@@ -71,6 +82,58 @@
 @stop
 
 @section('content')
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const list = document.querySelector('[data-facility-list]');
+            const addButton = document.querySelector('[data-add-facility]');
+            if (!list || !addButton) return;
+
+            const nextIndex = () => {
+                const indexes = [...list.querySelectorAll('[name^="facility_gallery["]')]
+                    .map((input) => Number(input.name.match(/facility_gallery\[(\d+)\]/)?.[1] || 0));
+                return indexes.length ? Math.max(...indexes) + 1 : 0;
+            };
+            const template = (index) => `
+                <div class="facility-admin-item" data-facility-row>
+                    <input type="hidden" name="facility_gallery[${index}][existing_image]" value="">
+                    <input type="hidden" name="facility_gallery[${index}][clear_image]" value="0" data-facility-clear>
+                    <div class="facility-admin-preview" data-facility-preview><i class="bi bi-image"></i><span>Sin foto</span></div>
+                    <div class="facility-admin-fields">
+                        <div><label class="form-label" for="facility-title-${index}">Nombre del espacio</label><input id="facility-title-${index}" type="text" name="facility_gallery[${index}][title]" class="form-control" placeholder="Ej. Otra area comun"></div>
+                        <div><label class="form-label" for="facility-description-${index}">Texto breve</label><textarea id="facility-description-${index}" name="facility_gallery[${index}][description]" class="form-control" rows="2" placeholder="Describe este espacio para los huespedes"></textarea></div>
+                        <div><label class="form-label" for="facility-image-${index}">Fotografia</label><input id="facility-image-${index}" type="file" name="facility_gallery[${index}][image]" class="form-control" accept=".jpg,.jpeg,.png,.webp" data-facility-file><small class="text-muted">JPG, PNG o WEBP; maximo 5 MB.</small></div>
+                    </div>
+                    <button type="button" class="btn btn-outline-danger facility-admin-remove" data-remove-facility aria-label="Quitar espacio"><i class="bi bi-trash"></i></button>
+                </div>`;
+
+            addButton.addEventListener('click', () => {
+                if (list.querySelectorAll('[data-facility-row]').length >= 12) {
+                    window.Swal?.fire({ icon: 'info', title: 'Limite alcanzado', text: 'Puedes configurar hasta 12 espacios.' });
+                    return;
+                }
+                list.insertAdjacentHTML('beforeend', template(nextIndex()));
+            });
+
+            list.addEventListener('click', (event) => {
+                const button = event.target.closest('[data-remove-facility]');
+                if (button) button.closest('[data-facility-row]')?.remove();
+            });
+
+            list.addEventListener('change', (event) => {
+                const input = event.target.closest('[data-facility-file]');
+                const file = input?.files?.[0];
+                if (!file || !file.type.startsWith('image/')) return;
+                const preview = input.closest('[data-facility-row]')?.querySelector('[data-facility-preview]');
+                if (!preview) return;
+                const image = document.createElement('img');
+                image.src = URL.createObjectURL(file);
+                image.alt = 'Vista previa de la fotografia';
+                preview.replaceChildren(image);
+                image.addEventListener('load', () => URL.revokeObjectURL(image.src), { once: true });
+            });
+        });
+    </script>
+
     @if (session('success'))
         <div class="alert alert-success alert-dismissible fade show" role="alert">
             {{ session('success') }}
@@ -363,11 +426,11 @@
                             </div>
                             <div class="col-12">
                                 <label class="form-label" for="home_story_button_url">Enlace del boton</label>
-                                <input type="text" id="home_story_button_url" name="home_story_button_url" class="form-control @error('home_story_button_url') is-invalid @enderror" value="{{ old('home_story_button_url', $hotelSetting->home_story_button_url) }}" placeholder="#habitaciones o https://...">
+                                <input type="text" id="home_story_button_url" name="home_story_button_url" class="form-control @error('home_story_button_url') is-invalid @enderror" value="{{ old('home_story_button_url', $hotelSetting->home_story_button_url) }}" placeholder="#instalaciones o https://...">
                                 @error('home_story_button_url')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
-                                <small class="text-muted">Puede ser un enlace interno como #habitaciones o una URL completa.</small>
+                                <small class="text-muted">Por defecto, “Mas informacion” baja a instalaciones y servicios. Tambien puedes indicar otra seccion con # o una URL completa.</small>
                             </div>
                         </div>
 
@@ -450,6 +513,52 @@
                         </div>
                     </div>
                 </div>
+            </x-adminlte-card>
+        </div>
+
+        <div class="col-12">
+            <x-adminlte-card title="Galeria de instalaciones para la pagina de inicio" icon="bi bi-images">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <p class="text-muted mb-0">Sube fotos reales de la fachada, recepcion, lobby, comedor, Wi-Fi, desayuno y otros servicios. El titulo y texto de cada fila apareceran junto a la foto en la pagina publica.</p>
+                    <button type="button" class="btn btn-outline-primary" data-add-facility><i class="bi bi-plus-lg me-1"></i>Agregar espacio</button>
+                </div>
+                <div class="facility-admin-list" data-facility-list>
+                    @foreach ($facilityItems as $index => $facility)
+                        @php($facilityImage = $facility['existing_image'] ?? $facility['image'] ?? null)
+                        <div class="facility-admin-item" data-facility-row>
+                            <input type="hidden" name="facility_gallery[{{ $index }}][existing_image]" value="{{ $facilityImage }}">
+                            <input type="hidden" name="facility_gallery[{{ $index }}][clear_image]" value="0" data-facility-clear>
+                            <div class="facility-admin-preview" data-facility-preview>
+                                @if ($imagePreview($facilityImage))
+                                    <img src="{{ $imagePreview($facilityImage) }}" alt="{{ $facility['title'] ?? 'Foto del espacio' }}">
+                                @else
+                                    <i class="bi bi-image"></i><span>Sin foto</span>
+                                @endif
+                            </div>
+                            <div class="facility-admin-fields">
+                                <div>
+                                    <label class="form-label" for="facility-title-{{ $index }}">Nombre del espacio</label>
+                                    <input id="facility-title-{{ $index }}" type="text" name="facility_gallery[{{ $index }}][title]" class="form-control" value="{{ $facility['title'] ?? '' }}" placeholder="Ej. Fachada, Wi-Fi o desayuno">
+                                </div>
+                                <div>
+                                    <label class="form-label" for="facility-description-{{ $index }}">Texto breve</label>
+                                    <textarea id="facility-description-{{ $index }}" name="facility_gallery[{{ $index }}][description]" class="form-control" rows="2" placeholder="Describe este espacio para los huespedes">{{ $facility['description'] ?? '' }}</textarea>
+                                </div>
+                                <div>
+                                    <label class="form-label" for="facility-image-{{ $index }}">Fotografia</label>
+                                    <input id="facility-image-{{ $index }}" type="file" name="facility_gallery[{{ $index }}][image]" class="form-control" accept=".jpg,.jpeg,.png,.webp" data-facility-file>
+                                    <small class="text-muted">JPG, PNG o WEBP; maximo 5 MB.</small>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-outline-danger facility-admin-remove" data-remove-facility aria-label="Quitar espacio"><i class="bi bi-trash"></i></button>
+                        </div>
+                    @endforeach
+                </div>
+                @foreach ($errors->get('facility_gallery.*') as $messages)
+                    @foreach ($messages as $message)
+                        <div class="text-danger small mt-2">{{ $message }}</div>
+                    @endforeach
+                @endforeach
             </x-adminlte-card>
         </div>
 
@@ -2312,6 +2421,41 @@
             width: 128px;
             height: 128px;
             min-height: 128px;
+        }
+
+        .facility-admin-list { display: grid; gap: 1rem; }
+        .facility-admin-item {
+            display: grid;
+            grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) auto;
+            gap: 1rem;
+            align-items: center;
+            padding: 1rem;
+            border: 1px solid rgba(15, 23, 42, .1);
+            border-radius: 18px;
+            background: #fbfcfe;
+        }
+        .facility-admin-preview {
+            min-height: 140px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: .4rem;
+            border: 1px dashed rgba(15, 23, 42, .2);
+            border-radius: 14px;
+            color: #738096;
+            background: #f3f5f8;
+            overflow: hidden;
+        }
+        .facility-admin-preview i { font-size: 1.8rem; }
+        .facility-admin-preview img { width: 100%; height: 160px; object-fit: cover; }
+        .facility-admin-fields { display: grid; gap: .7rem; min-width: 0; }
+        .facility-admin-remove { align-self: start; }
+        @media (max-width: 767.98px) {
+            .facility-admin-item { grid-template-columns: 1fr auto; }
+            .facility-admin-preview { grid-column: 1 / -1; }
+            .facility-admin-fields { grid-column: 1 / -1; }
+            .facility-admin-remove { grid-column: 2; grid-row: 1; }
         }
 
         .media-preview--circle [data-preview-empty] {

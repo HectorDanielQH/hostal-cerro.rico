@@ -5,10 +5,8 @@ namespace App\Http\Controllers\Public;
 use App\Http\Controllers\Controller;
 use App\Models\HotelSetting;
 use App\Models\Promotion;
-use App\Models\Room;
 use App\Models\RoomType;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Collection;
 
 class RoomPublicController extends Controller
 {
@@ -18,38 +16,18 @@ class RoomPublicController extends Controller
         $roomTypes = RoomType::query()
             ->where('is_active', true)
             ->where('show_on_website', true)
-            ->orderBy('base_price')
-            ->orderBy('name')
             ->get()
-            ->map(fn (RoomType $roomType) => $this->enrichRoomType($roomType));
-        $availableRooms = Room::query()
-            ->with('roomType.promotions')
-            ->where('is_active', true)
-            ->where('status', 'available')
-            ->whereHas('roomType', fn ($query) => $query
-                ->where('is_active', true)
-                ->where('show_on_website', true))
-            ->orderBy('number')
-            ->get()
-            ->map(fn (Room $room) => $this->enrichAvailableRoom($room));
-        $availableRoomsByType = $availableRooms
-            ->groupBy(fn (Room $room): ?int => $room->roomType?->id)
-            ->map(function (Collection $rooms): array {
-                $roomType = $rooms->first()?->roomType;
-
-                return [
-                    'roomType' => $roomType,
-                    'rooms' => $rooms->values(),
-                    'available_count' => $rooms->count(),
-                ];
-            })
+            ->map(fn (RoomType $roomType) => $this->enrichRoomType($roomType))
+            ->sortBy(fn (RoomType $roomType): string => $roomType->publicCategoryOrder().'|'.\Illuminate\Support\Str::lower($roomType->name))
             ->values();
+        $availableRoomsByType = $roomTypes;
+        $availableRoomsCount = $availableRoomsByType->sum('available_rooms_count');
 
         return view('public.rooms.index', [
             'hotelSetting' => $hotelSetting,
             'roomTypes' => $roomTypes,
-            'availableRooms' => $availableRooms,
             'availableRoomsByType' => $availableRoomsByType,
+            'availableRoomsCount' => $availableRoomsCount,
             'title' => __('public.meta.rooms_title', ['hotel' => $hotelSetting->hotel_name]),
             'metaDescription' => __('public.meta.rooms_description', ['hotel' => $hotelSetting->hotel_name]),
         ]);
@@ -96,6 +74,7 @@ class RoomPublicController extends Controller
     {
         $promotion = $this->bestPromotionForRoomType($roomType);
         $roomType->setAttribute('available_rooms_count', $roomType->rooms()->where('is_active', true)->where('status', 'available')->count());
+        $roomType->setAttribute('public_gallery_images', $roomType->publicGalleryImages());
         $roomType->setAttribute('public_promotion', $promotion);
         $roomType->setAttribute('public_discount_amount', $promotion ? $promotion->calculateDiscount((float) $roomType->base_price) : 0);
         $roomType->setAttribute('public_final_price', $promotion ? $promotion->calculateFinalPrice((float) $roomType->base_price) : (float) $roomType->base_price);
@@ -120,14 +99,4 @@ class RoomPublicController extends Controller
             ->first();
     }
 
-    private function enrichAvailableRoom(Room $room): Room
-    {
-        $roomType = $this->enrichRoomType($room->roomType);
-
-        $room->setRelation('roomType', $roomType);
-        $room->setAttribute('public_gallery_images', $room->publicGalleryImages());
-        $room->setAttribute('public_price', $roomType->public_final_price);
-
-        return $room;
-    }
 }

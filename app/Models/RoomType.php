@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 class RoomType extends Model
 {
@@ -111,5 +112,19 @@ class RoomType extends Model
         }
 
         return $images->unique()->take(4)->values()->all();
+    }
+
+    public function publicCategoryOrder(): int
+    {
+        $name = Str::lower(Str::ascii((string) $this->name));
+
+        return match (true) {
+            Str::contains($name, ['individual', 'simple', 'sencilla', 'single']) => 0,
+            Str::contains($name, ['matrimonial']) => 1,
+            Str::contains($name, ['suite', 'familiar']) => 2,
+            Str::contains($name, ['doble', 'double']) => 3,
+            Str::contains($name, ['triple']) => 4,
+            default => 5,
+        };
     }
 }

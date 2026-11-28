@@ -39,6 +39,7 @@ class HotelSetting extends Model
         'home_story_image_primary',
         'home_story_image_secondary',
         'home_story_stats',
+        'facility_gallery',
         'address',
         'city',
         'country',
@@ -82,6 +83,7 @@ class HotelSetting extends Model
             'contact_people' => 'array',
             'contact_emails' => 'array',
             'home_story_stats' => 'array',
+            'facility_gallery' => 'array',
         ];
     }
 
@@ -446,6 +448,20 @@ class HotelSetting extends Model
             ['value' => '22', 'suffix' => '+', 'label' => 'Opciones para disfrutar'],
             ['value' => '14', 'suffix' => '+', 'label' => 'Habitaciones y suites'],
         ];
+    }
+
+    public function publicFacilityGallery(): array
+    {
+        return collect($this->facility_gallery ?? [])
+            ->filter(fn (mixed $item): bool => is_array($item) && filled($item['image'] ?? null))
+            ->map(fn (array $item): array => [
+                'title' => trim((string) ($item['title'] ?? '')) ?: 'Instalaciones',
+                'description' => trim((string) ($item['description'] ?? '')),
+                'image' => $item['image'],
+                'url' => asset('storage/'.$item['image']),
+            ])
+            ->values()
+            ->all();
     }
 
     private function googleMapsSearchQuery(): string

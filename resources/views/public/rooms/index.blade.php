@@ -3,8 +3,8 @@
 @section('content')
     @php
         $availableRoomGroups = $availableRoomsByType ?? collect();
-        $availableCount = (int) ($availableRooms ?? collect())->count();
-        $activePromotionCount = $availableRoomGroups->filter(fn ($group) => $group['roomType']?->public_promotion)->count();
+        $availableCount = (int) $availableRoomGroups->sum('available_rooms_count');
+        $activePromotionCount = $availableRoomGroups->filter(fn ($roomType) => $roomType->public_promotion)->count();
         $cleanPublicText = fn (?string $text, string $fallback): string => trim((string) preg_replace(
             '/(?:Bs\.?\s*\d+(?:[.,]\d+)?|\$us\s*\d+(?:[.,]\d+)?)/i',
             'consulta la oferta disponible',
@@ -31,7 +31,7 @@
                             <span>{{ __('public.rooms.available_rooms_count') }}</span>
                         </div>
                         <div class="rooms-hero-stat">
-                            <strong>{{ $availableRoomGroups->count() }}</strong>
+                        <strong>{{ $availableRoomGroups->filter(fn ($roomType) => $roomType->available_rooms_count > 0)->count() }}</strong>
                             <span>{{ __('public.rooms.available_types') }}</span>
                         </div>
                         <div class="rooms-hero-stat">
@@ -62,9 +62,8 @@
                 </div>
 
                 <div class="home-room-type-showcase rooms-room-type-showcase">
-                    @foreach ($availableRoomGroups as $group)
+                    @foreach ($availableRoomGroups as $roomType)
                         @php
-                            $roomType = $group['roomType'];
                             $promotionLabel = $roomType?->public_promotion
                                 ? ($roomType->public_promotion->discount_type === 'percentage'
                                     ? rtrim(rtrim(number_format((float) $roomType->public_promotion->discount_value, 2, '.', ''), '0'), '.').'%'
@@ -75,55 +74,48 @@
                         <article class="home-room-type-block" data-reveal>
                             <div class="home-room-type-block__head">
                                 <div>
-                                    <span class="section-kicker">{{ __('public.rooms.available_now') }}</span>
+                                    <span class="section-kicker">{{ __('public.rooms.room_type_label') }}</span>
                                     <h3>{{ $roomType?->name ?? __('public.rooms.physical_room') }}</h3>
                                     <p>{{ \Illuminate\Support\Str::limit($typeDescription, 170) }}</p>
                                 </div>
                                 <div class="home-room-type-block__meta">
-                                    <span>{{ $group['available_count'] }} {{ __('public.rooms.free_rooms') }}</span>
+                                    <span>{{ $roomType->available_rooms_count }} {{ __('public.rooms.free_rooms') }}</span>
                                     <span>{{ __('public.rooms.max_guests_label') }} {{ $roomType?->max_guests ?? 0 }}</span>
                                     @if ($promotionLabel)
                                         <span class="promo-badge">{{ __('public.rooms.offer_label') }} {{ $promotionLabel }}</span>
                                     @endif
                                 </div>
                             </div>
-                            <div @class([
-                                'home-room-cards',
-                                'home-room-cards--single' => $group['rooms']->count() === 1,
-                                'home-room-cards--pair' => $group['rooms']->count() === 2,
-                            ])>
-                                @foreach ($group['rooms'] as $room)
-                                    @php
-                                        $galleryImages = $room->public_gallery_images ?? [];
-                                        $roomDescription = $cleanPublicText($room->description, $typeDescription);
-                                    @endphp
-                                    <article class="home-room-card" data-reveal>
-                                        <div class="home-room-card__media">
-                                            @if (count($galleryImages))
-                                                <div class="public-room-gallery" data-public-room-gallery>
-                                                    @foreach ($galleryImages as $image)
-                                                        <img src="{{ asset('storage/'.$image) }}" alt="{{ $roomType?->name }} {{ $room->number }}" @class(['is-active' => $loop->first])>
-                                                    @endforeach
-                                                </div>
-                                            @else
-                                                <div class="placeholder-tile"><i class="bi bi-image"></i></div>
-                                            @endif
-                                            <span>{{ __('public.rooms.available_now') }}</span>
-                                        </div>
-                                        <div class="home-room-card__body">
-                                            <small>{{ __('public.rooms.physical_room') }}</small>
-                                            <strong>{{ $room->number }}</strong>
-                                            <span>{{ $room->floor ? __('public.rooms.floor_label').' '.$room->floor : ($roomType?->name ?? '') }}</span>
-                                            <p>{{ \Illuminate\Support\Str::limit($roomDescription, 105) }}</p>
-                                            <div class="home-room-card__actions">
-                                                <a href="{{ route('public.booking.create', ['room_id' => $room->id]) }}" class="btn btn-public-primary btn-public-sm">{{ __('public.rooms.book_this_room') }}</a>
-                                                @if ($roomType)
-                                                    <a href="{{ route('public.rooms.show', $roomType) }}" class="btn btn-public-outline btn-public-sm">{{ __('public.rooms.details') }}</a>
-                                                @endif
-                                            </div>
-                                        </div>
-                                    </article>
-                                @endforeach
+                            <div class="room-category-card">
+                                <div class="room-category-card__gallery">
+                                    @forelse (collect($roomType->public_gallery_images)->take(3) as $image)
+                                        <img src="{{ asset('storage/'.$image) }}" alt="{{ $roomType->name }}" loading="lazy">
+                                    @empty
+                                        <div class="placeholder-tile"><i class="fa-regular fa-image"></i></div>
+                                    @endforelse
+                                </div>
+                                <div class="room-category-card__body">
+                                    <span @class(['room-category-card__availability', 'room-category-card__availability--none' => $roomType->available_rooms_count === 0])>
+                                        <i class="fa-solid {{ $roomType->available_rooms_count > 0 ? 'fa-check' : 'fa-circle-minus' }}"></i>
+                                        {{ $roomType->available_rooms_count > 0 ? $roomType->available_rooms_count.' '.__('public.rooms.free_rooms') : __('public.rooms.no_rooms_available') }}
+                                    </span>
+                                    <h4>{{ $roomType->name }}</h4>
+                                    <p>{{ \Illuminate\Support\Str::limit($typeDescription, 170) }}</p>
+                                    <div class="room-category-card__details">
+                                        <span><i class="fa-solid fa-user-group"></i> {{ __('public.rooms.max_guests_label') }} {{ $roomType->max_guests }}</span>
+                                        @if ($promotionLabel)
+                                            <span class="promo-badge">{{ __('public.rooms.offer_label') }} {{ $promotionLabel }}</span>
+                                        @endif
+                                    </div>
+                                    <div class="home-room-card__actions">
+                                        @if ($roomType->available_rooms_count > 0)
+                                            <a href="{{ route('public.booking.create', ['room_type_id' => $roomType->id]) }}" class="btn btn-public-primary btn-public-sm">{{ __('public.rooms.book_this_room') }}</a>
+                                        @else
+                                            <span class="btn btn-public-primary btn-public-sm disabled" aria-disabled="true">{{ __('public.rooms.no_rooms_available') }}</span>
+                                        @endif
+                                        <a href="{{ route('public.rooms.show', $roomType) }}" class="btn btn-public-outline btn-public-sm">{{ __('public.rooms.details') }}</a>
+                                    </div>
+                                </div>
                             </div>
                         </article>
                     @endforeach

@@ -124,6 +124,7 @@ class SettingsController extends Controller
         $validated['contact_emails'] = $this->normalizeContactEmails($validated['contact_emails'] ?? []);
         $validated['social_links'] = $this->normalizeSocialLinks($validated['social_links'] ?? []);
         $validated['home_story_stats'] = $this->normalizeHomeStoryStats($validated['home_story_stats'] ?? []);
+        $validated['facility_gallery'] = $this->syncFacilityGallery($request, $hotelSetting, $validated['facility_gallery'] ?? []);
         $validated['is_active'] = (bool) ($validated['is_active'] ?? $hotelSetting->is_active ?? true);
         unset(
             $validated['clear_logo'],
@@ -169,6 +170,53 @@ class SettingsController extends Controller
         }
 
         return $newPath;
+    }
+
+    private function syncFacilityGallery(UpdateHotelSettingRequest $request, HotelSetting $hotelSetting, array $items): array
+    {
+        $oldItems = collect($hotelSetting->facility_gallery ?? [])->filter(fn (mixed $item): bool => is_array($item));
+        $oldPaths = $oldItems->pluck('image')->filter()->all();
+        $saved = [];
+
+        foreach ($items as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $oldPath = $oldItems->get($index)['image'] ?? null;
+            $existingPath = $item['existing_image'] ?? null;
+            $path = is_string($oldPath) && $existingPath === $oldPath ? $oldPath : null;
+            $clear = (bool) ($item['clear_image'] ?? false);
+            $upload = $request->file("facility_gallery.{$index}.image");
+
+            if ($clear) {
+                $path = null;
+            }
+
+            if ($upload) {
+                $path = $upload->store('hotel/facilities', 'public');
+            }
+
+            $title = trim((string) ($item['title'] ?? ''));
+            $description = trim((string) ($item['description'] ?? ''));
+
+            if ($path) {
+                $saved[] = [
+                    'title' => $title !== '' ? $title : 'Instalaciones',
+                    'description' => $description,
+                    'image' => $path,
+                ];
+            }
+        }
+
+        $newPaths = collect($saved)->pluck('image')->all();
+        foreach (array_diff($oldPaths, $newPaths) as $oldPath) {
+            if (Storage::disk('public')->exists($oldPath)) {
+                Storage::disk('public')->delete($oldPath);
+            }
+        }
+
+        return $saved;
     }
 
     private function normalizeSocialLinks(array $links): array
