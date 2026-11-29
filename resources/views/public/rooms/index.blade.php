@@ -64,6 +64,7 @@
                 <div class="home-room-type-showcase rooms-room-type-showcase">
                     @foreach ($availableRoomGroups as $roomType)
                         @php
+                            $isSimpleRoomCategory = $roomType->publicCategoryOrder() === 0;
                             $promotionLabel = $roomType?->public_promotion
                                 ? ($roomType->public_promotion->discount_type === 'percentage'
                                     ? rtrim(rtrim(number_format((float) $roomType->public_promotion->discount_value, 2, '.', ''), '0'), '.').'%'
@@ -99,12 +100,16 @@
                                         <i class="fa-solid {{ $roomType->available_rooms_count > 0 ? 'fa-check' : 'fa-circle-minus' }}"></i>
                                         {{ $roomType->available_rooms_count > 0 ? $roomType->available_rooms_count.' '.__('public.rooms.free_rooms') : __('public.rooms.no_rooms_available') }}
                                     </span>
-                                    <h4>{{ $roomType->name }}</h4>
-                                    <p>{{ \Illuminate\Support\Str::limit($typeDescription, 170) }}</p>
                                     <div class="room-category-card__details">
                                         <span><i class="fa-solid fa-user-group"></i> {{ __('public.rooms.max_guests_label') }} {{ $roomType->max_guests }}</span>
                                         @if ($promotionLabel)
                                             <span class="promo-badge">{{ __('public.rooms.offer_label') }} {{ $promotionLabel }}</span>
+                                        @endif
+                                    </div>
+                                    <div class="room-category-card__amenities" aria-label="{{ __('public.rooms.amenities') }}">
+                                        <span><i class="fa-solid fa-bath" aria-hidden="true"></i>{{ __('public.rooms.private_bath') }}</span>
+                                        @if ($isSimpleRoomCategory)
+                                            <span><i class="fa-solid fa-bed" aria-hidden="true"></i>{{ __('public.rooms.matrimonial_bed') }}</span>
                                         @endif
                                     </div>
                                     <div class="home-room-card__actions">

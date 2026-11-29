@@ -37,17 +37,17 @@ class PaymentPolicy
 
     public function confirm(User $user, Payment $payment): bool
     {
-        return $user->can('pagos.confirmar');
+        return $user->hasRole('admin') || $user->can('pagos.confirmar');
     }
 
     public function reject(User $user, Payment $payment): bool
     {
-        return $user->can('pagos.rechazar');
+        return $user->hasRole('admin') || $user->can('pagos.rechazar');
     }
 
     public function cancel(User $user, Payment $payment): bool
     {
-        return $user->can('pagos.anular');
+        return $user->hasRole('admin') || $user->can('pagos.anular');
     }
 
     public function refund(User $user, Payment $payment): bool

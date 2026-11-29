@@ -2235,6 +2235,10 @@
                                 <i class="bi bi-receipt-cutoff"></i>
                             </button>`;
 
+                            if (row.requires_front_desk_assignment) {
+                                actions += '<span class="badge text-bg-primary align-self-center" title="Asigna una habitacion y revisa el comprobante desde Libro de recepcion">Atender en recepcion</span>';
+                            }
+
                             if (row.can_update) {
                                 actions += `<button type="button" class="btn btn-outline-primary reservation-action-btn reservation-edit-btn" data-reservation="${encodeURIComponent(JSON.stringify(row))}" title="Editar">
                                     <i class="bi bi-pencil-square"></i>
@@ -2335,7 +2339,7 @@
                 }
 
                 setCreateReservationStep(5);
-                await submitReservationForm(createForm, createForm.action, createModal, false);
+                await runSaveWithLoader(createForm, event.submitter, 'Guardando reserva...', () => submitReservationForm(createForm, createForm.action, createModal, false));
             });
 
             editForm.addEventListener('submit', async (event) => {
@@ -2345,12 +2349,12 @@
                     return;
                 }
 
-                await submitReservationForm(editForm, editForm.action, editModal, true);
+                await runSaveWithLoader(editForm, event.submitter, 'Guardando cambios...', () => submitReservationForm(editForm, editForm.action, editModal, true));
             });
 
             reservationPaymentForm?.addEventListener('submit', async (event) => {
                 event.preventDefault();
-                await submitReservationPayment();
+                await runSaveWithLoader(reservationPaymentForm, event.submitter, 'Guardando pago...', submitReservationPayment);
             });
 
             reservationPaymentCancelEdit?.addEventListener('click', () => {
@@ -2673,6 +2677,7 @@
                         </div>
                         ${notes}
                         ${rejection}
+                        ${payment.requires_front_desk_assignment ? '<div class="alert alert-primary py-2 px-3 mt-2 mb-0 small">Esta solicitud web debe aprobarse desde Libro de recepcion, asignando primero una habitacion.</div>' : ''}
                         <div class="reservation-payment-card__actions mt-3">
                             ${receipt}
                             <div class="d-flex flex-wrap gap-2 justify-content-end">${actions || '<span class="text-muted small">Sin acciones disponibles</span>'}</div>
@@ -2721,6 +2726,30 @@
                     });
                 } finally {
                     submitButton?.removeAttribute('disabled');
+                }
+            }
+
+            async function runSaveWithLoader(form, submitter, label, action) {
+                if (form.dataset.saving === 'true') return;
+                const button = submitter || form.querySelector('button[type="submit"]');
+                const originalHtml = button?.innerHTML;
+                const wasDisabled = button?.disabled ?? false;
+                form.dataset.saving = 'true';
+                form.setAttribute('aria-busy', 'true');
+                if (button) {
+                    button.disabled = true;
+                    button.innerHTML = `<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>${label}`;
+                }
+
+                try {
+                    return await action();
+                } finally {
+                    delete form.dataset.saving;
+                    form.removeAttribute('aria-busy');
+                    if (button) {
+                        button.disabled = wasDisabled;
+                        button.innerHTML = originalHtml;
+                    }
                 }
             }
 

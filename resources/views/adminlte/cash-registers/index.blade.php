@@ -981,21 +981,21 @@
 
             openCashForm.addEventListener('submit', async (event) => {
                 event.preventDefault();
-                await submitForm(openCashForm.action, new FormData(openCashForm));
+                await runSaveWithLoader(openCashForm, event.submitter, 'Abriendo caja...', () => submitForm(openCashForm.action, new FormData(openCashForm)));
                 openCashModal?.hide();
                 openCashForm.reset();
             });
 
             closeCashForm.addEventListener('submit', async (event) => {
                 event.preventDefault();
-                await submitCloseCashForm(closeCashForm.action, new FormData(closeCashForm));
+                await runSaveWithLoader(closeCashForm, event.submitter, 'Cerrando caja...', () => submitCloseCashForm(closeCashForm.action, new FormData(closeCashForm)));
                 closeCashModal?.hide();
                 closeCashForm.reset();
             });
 
             movementForm.addEventListener('submit', async (event) => {
                 event.preventDefault();
-                await submitForm(movementForm.action, new FormData(movementForm));
+                await runSaveWithLoader(movementForm, event.submitter, 'Guardando movimiento...', () => submitForm(movementForm.action, new FormData(movementForm)));
                 movementModal?.hide();
                 movementForm.reset();
             });
@@ -1046,6 +1046,30 @@
                     timer: 1800,
                     showConfirmButton: false,
                 });
+            }
+
+            async function runSaveWithLoader(form, submitter, label, action) {
+                if (form.dataset.saving === 'true') return;
+                const button = submitter || form.querySelector('button[type="submit"]');
+                const originalHtml = button?.innerHTML;
+                const wasDisabled = button?.disabled ?? false;
+                form.dataset.saving = 'true';
+                form.setAttribute('aria-busy', 'true');
+                if (button) {
+                    button.disabled = true;
+                    button.innerHTML = `<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>${label}`;
+                }
+
+                try {
+                    return await action();
+                } finally {
+                    delete form.dataset.saving;
+                    form.removeAttribute('aria-busy');
+                    if (button) {
+                        button.disabled = wasDisabled;
+                        button.innerHTML = originalHtml;
+                    }
+                }
             }
 
             async function submitCloseCashForm(url, formData) {

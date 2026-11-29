@@ -276,7 +276,6 @@
                 <div class="col-xl-8">
                     <form method="POST" action="{{ route('public.booking.store') }}" class="booking-form booking-wizard-form" id="public-booking-form" enctype="multipart/form-data" novalidate>
                         @csrf
-                        <input type="hidden" id="booking-room-id" name="room_id" value="{{ $selectedRoomId ?? '' }}">
                         <input type="hidden" id="booking-visitor-location" name="visitor_location" value="{{ old('visitor_location') }}">
 
                         <div class="booking-step-panel is-active" data-booking-step data-step-index="0" data-step-label="{{ __('public.booking.step1') }}">
@@ -324,7 +323,7 @@
                                 </div>
                                 <div class="booking-step-grid-wide">
                                     <div class="booking-inline-alert">
-                                        En el siguiente paso veras habitaciones reales disponibles. Elige la habitacion exacta que quieres solicitar.
+                                        {{ __('public.booking.category_assignment_note') }}
                                     </div>
                                     <select id="booking-room-type" name="room_type_id" class="d-none @error('room_type_id') is-invalid @enderror" aria-hidden="true" tabindex="-1">
                                         <option value="">Habitacion pendiente</option>
@@ -333,9 +332,6 @@
                                         @endforeach
                                     </select>
                                     @error('room_type_id')
-                                        <div class="invalid-feedback d-block">{{ $message }}</div>
-                                    @enderror
-                                    @error('room_id')
                                         <div class="invalid-feedback d-block">{{ $message }}</div>
                                     @enderror
                                 </div>
@@ -361,7 +357,7 @@
 
                             <div class="booking-step-toolbar">
                                 <div class="booking-inline-alert booking-inline-alert-strong">
-                                    Elige una habitacion disponible para continuar.
+                                    {{ __('public.booking.select_category_to_continue') }}
                                 </div>
                             </div>
 
@@ -370,7 +366,7 @@
                             </div>
 
                             <div class="booking-step-actions">
-                                <div class="booking-step-tip">Solo puedes avanzar con una habitacion disponible para tus fechas.</div>
+                                <div class="booking-step-tip">{{ __('public.booking.category_assignment_note') }}</div>
                                 <div class="booking-step-action-buttons">
                                     <button type="button" class="btn btn-public-ghost" data-step-prev>{{ __('public.booking.back') }}</button>
                                     <button type="button" class="btn btn-public-primary" data-step-next>{{ __('public.booking.next') }}</button>
@@ -577,7 +573,7 @@
                                         </div>
                                     </div>
                                     <p id="booking-payment-attraction-copy" class="booking-payment-attraction-copy">
-                                        Elige una habitacion y aqui veras cuanto debes depositar para enviar tu solicitud.
+                                        {{ __('public.booking.select_category_to_continue') }}
                                     </p>
                                 </div>
 
@@ -830,7 +826,6 @@
             const bookingSuccessStatusLink = document.getElementById('booking-success-status-link');
             const bookingSuccessNewRequest = document.getElementById('booking-success-new-request');
             const roomTypeSelect = document.getElementById('booking-room-type');
-            const roomIdInput = document.getElementById('booking-room-id');
             const submitButton = document.getElementById('submit-booking-button');
             const submitLoader = document.getElementById('booking-submit-loader');
             const qrModal = document.getElementById('booking-qr-modal');
@@ -924,6 +919,7 @@
             let availabilityLoaded = false;
             let selectedAvailableTypeId = roomTypeSelect.value || null;
             let selectedRoomLabel = '';
+            let availableCategories = [];
             let availabilityTimeout = null;
             let currentStep = 0;
             let currentQuote = null;
@@ -932,12 +928,12 @@
                 {
                     kicker: 'Paso 1 de 5',
                     title: 'Primero escribe las fechas y personas',
-                    text: 'Selecciona entrada, salida, adultos y ninos. Si son mas personas, el sistema buscara una habitacion que se adapte mejor.',
+                    text: 'Selecciona entrada, salida, adultos y ninos. Luego el sistema mostrara las categorias compatibles con la cantidad de huespedes.',
                 },
                 {
                     kicker: 'Paso 2 de 5',
-                    title: 'Ahora elige una habitacion disponible',
-                    text: 'Aqui solo se muestran habitaciones libres para tus fechas. Toca la habitacion que quieres solicitar y luego presiona Siguiente.',
+                    title: 'Ahora elige una categoria disponible',
+                    text: 'Veras cuantas habitaciones hay libres para tus fechas. El numero de habitacion lo elegira recepcion al revisar tu solicitud.',
                 },
                 {
                     kicker: 'Paso 3 de 5',
@@ -974,18 +970,18 @@
                 depositHelp.textContent = 'El monto se muestra unicamente en el paso de pago.';
                 if (paymentAmountHelp) {
                     if (paymentAmountHelp) {
-                        paymentAmountHelp.textContent = 'Primero elige una habitacion para ver el anticipo minimo requerido.';
+                        paymentAmountHelp.textContent = 'Primero elige una categoria para ver el anticipo minimo requerido.';
                     }
                 }
                 if (receiptSummary) {
-                    receiptSummary.textContent = 'Primero elige una habitacion para ver cuanto debes depositar.';
+                    receiptSummary.textContent = 'Primero elige una categoria para ver cuanto debes depositar.';
                 }
                 setText(attractionPercentage, 'Anticipo minimo');
                 setText(attractionMinimum, '-');
                 setText(attractionTotalLabel, 'Total de tu estadia');
                 setText(attractionTotal, '-');
                 setText(attractionDiscount, 'Sin promocion');
-                setText(attractionCopy, 'Elige una habitacion y aqui veras el anticipo minimo y el total final de tu estadia.');
+                setText(attractionCopy, 'Elige una categoria y aqui veras el anticipo minimo y el total final de tu estadia.');
                 if (fields.paymentCurrency) {
                     fields.paymentCurrency.value = isLocalBolivianPaymentFlow() ? 'BOB' : 'USD';
                 }
@@ -1369,7 +1365,7 @@
                     submitButton.textContent = isAccepted
                         ? (submitButton.dataset.readyText || submitButton.textContent)
                         : (submitButton.dataset.waitingText || submitButton.textContent);
-                    submitButton.disabled = !isAccepted || !availabilityLoaded;
+                    submitButton.disabled = !isAccepted || !availabilityLoaded || !selectedAvailableTypeId || !currentQuote;
                 }
             };
 
@@ -1409,8 +1405,8 @@
                         await fetchAvailability();
                     }
 
-                    if (!selectedAvailableTypeId || !roomTypeSelect.value || !roomIdInput.value || String(selectedAvailableTypeId) !== String(roomTypeSelect.value)) {
-                        setAvailabilityMessage('Selecciona una habitacion disponible para continuar.');
+                    if (!selectedAvailableTypeId || !roomTypeSelect.value || String(selectedAvailableTypeId) !== String(roomTypeSelect.value)) {
+                        setAvailabilityMessage(@json(__('public.booking.select_category_to_continue')));
                         return false;
                     }
 
@@ -1464,12 +1460,12 @@
                 }, 450);
             };
 
-            const renderAvailabilityResults = (rooms) => {
-                if (!rooms.length) {
+            const renderAvailabilityResults = (categories) => {
+                if (!categories.length) {
                     resultsContainer.innerHTML = `
                         <div class="empty-state-public booking-empty-state-rich">
-                            <strong>No encontramos habitaciones libres para esos datos.</strong>
-                            <span>Cambia las fechas o reduce la cantidad de huespedes para ver otras habitaciones.</span>
+                            <strong>${@json(__('public.booking.availability_none'))}</strong>
+                            <span>${@json(__('public.booking.category_assignment_note'))}</span>
                         </div>
                     `;
                     return;
@@ -1477,28 +1473,35 @@
 
                 resultsContainer.innerHTML = `
                     <div class="booking-room-choice-grid">
-                        ${rooms.map((room) => {
-                            const selectedRoom = String(roomIdInput.value || '') === String(room.id);
-                            const images = Array.isArray(room.gallery_images) ? room.gallery_images : [];
+                        ${categories.map((category) => {
+                            const selected = String(selectedAvailableTypeId || '') === String(category.id);
+                            const hasAvailability = Number(category.available_rooms_count || 0) > 0;
+                            const images = Array.isArray(category.gallery_images) ? category.gallery_images : [];
                             const imageHtml = images.length
-                                ? `<div class="booking-room-choice-gallery">${images.slice(0, 4).map((src, index) => `<img src="${escapeHtml(src)}" alt="Habitacion ${escapeHtml(room.number)}" class="${index === 0 ? 'is-main' : ''}">`).join('')}</div>`
+                                ? `<div class="booking-room-choice-gallery">${images.slice(0, 3).map((src, index) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(category.name)}" class="${index === 0 ? 'is-main' : ''}" loading="lazy">`).join('')}</div>`
                                 : `<div class="booking-room-choice-placeholder"><i class="bi bi-image"></i></div>`;
+                            const description = category.description ? `<p>${escapeHtml(category.description)}</p>` : '';
+                            const amenities = Array.isArray(category.amenities) ? category.amenities.slice(0, 4) : [];
+                            const amenitiesHtml = amenities.length
+                                ? `<div class="booking-result-meta mt-3">${amenities.map((amenity) => `<span><i class="bi bi-check2-circle"></i> ${escapeHtml(amenity)}</span>`).join('')}</div>`
+                                : '';
+                            const availabilityLabel = templates.availableCount.replace('__COUNT__', String(category.available_rooms_count || 0));
 
                             return `
-                            <article class="booking-room-choice booking-room-choice-room ${selectedRoom ? 'is-selected' : ''}" data-room-card="${room.id}">
+                            <article class="booking-room-choice booking-room-choice-room ${selected ? 'is-selected' : ''} ${hasAvailability ? '' : 'is-unavailable'}" data-room-card="${category.id}">
                                 ${imageHtml}
                                 <div class="booking-room-choice-body">
-                                    <span class="booking-result-kicker">Habitacion disponible</span>
-                                    <strong>Habitacion ${escapeHtml(room.number)}</strong>
-                                    <small>${escapeHtml(room.room_type_name || 'Habitacion')} ${room.floor ? ` / ${escapeHtml(room.floor)}` : ''}</small>
-                                    ${room.description ? `<p>${escapeHtml(room.description)}</p>` : ''}
+                                    <span class="booking-result-kicker">${escapeHtml(availabilityLabel)}</span>
+                                    <strong>${escapeHtml(category.name)}</strong>
+                                    ${description}
                                     <div class="booking-result-meta mt-3">
-                                        <span><i class="bi bi-people"></i> ${templates.maxGuests.replace('__COUNT__', room.max_guests)}</span>
-                                        <span><i class="bi bi-percent"></i> Anticipo: ${room.deposit_percentage}%</span>
-                                        ${room.promotion ? `<span><i class="bi bi-tag"></i> ${escapeHtml(room.promotion.name)} - ${escapeHtml(room.promotion.discount_label)}</span>` : ''}
+                                        <span><i class="bi bi-people"></i> ${templates.maxGuests.replace('__COUNT__', category.max_guests)}</span>
+                                        <span><i class="bi bi-percent"></i> Anticipo: ${category.deposit_percentage}%</span>
+                                        ${category.promotion ? `<span><i class="bi bi-tag"></i> ${escapeHtml(category.promotion.name)} - ${escapeHtml(category.promotion.discount_label)}</span>` : ''}
                                     </div>
-                                    <button type="button" class="btn btn-public-outline booking-select-button mt-3" data-select-room-type="${room.room_type_id}" data-select-room-id="${room.id}" data-room-type-name="${escapeHtml(room.room_type_name)}" data-room-number="${escapeHtml(room.number)}">
-                                        ${selectedRoom ? 'Habitacion seleccionada' : 'Elegir esta habitacion'}
+                                    ${amenitiesHtml}
+                                    <button type="button" class="btn btn-public-outline booking-select-button mt-3" data-select-room-type="${category.id}" data-room-type-name="${escapeHtml(category.name)}" ${hasAvailability ? '' : 'disabled'}>
+                                        ${hasAvailability ? (selected ? @json(__('public.booking.category_selected')) : @json(__('public.booking.select_category'))) : @json(__('public.booking.category_unavailable'))}
                                     </button>
                                 </div>
                             </article>
@@ -1508,43 +1511,24 @@
                 `;
             };
 
-            const availableRoomLabel = (room) => `Habitacion ${room.number || ''} - ${room.room_type_name || ''}`.trim();
-
-            const bestAvailableRoom = (rooms) => [...rooms].sort((first, second) => {
-                const capacityDifference = Number(first.max_guests || 0) - Number(second.max_guests || 0);
-
-                if (capacityDifference !== 0) {
-                    return capacityDifference;
-                }
-
-                return String(first.number || '').localeCompare(String(second.number || ''), 'es', { numeric: true });
-            })[0] || null;
-
-            const selectAvailableRoom = (room) => {
-                if (!room) {
+            const selectRoomCategory = (category) => {
+                if (!category) {
                     roomTypeSelect.value = '';
                     selectedAvailableTypeId = null;
-                    roomIdInput.value = '';
                     selectedRoomLabel = '';
                     summary.roomType.textContent = '-';
                     summary.sideRoom.textContent = '-';
                     return;
                 }
 
-                roomTypeSelect.value = room.room_type_id;
-                selectedAvailableTypeId = String(room.room_type_id);
-                roomIdInput.value = room.id || '';
-                selectedRoomLabel = availableRoomLabel(room);
+                roomTypeSelect.value = category.id;
+                selectedAvailableTypeId = String(category.id);
+                selectedRoomLabel = category.name;
                 summary.roomType.textContent = selectedRoomLabel;
                 summary.sideRoom.textContent = selectedRoomLabel;
 
                 document.querySelectorAll('.booking-room-choice').forEach((card) => {
-                    card.classList.toggle('is-selected', String(card.dataset.roomCard) === String(room.id));
-                });
-
-                document.querySelectorAll('[data-select-room-id]').forEach((button) => {
-                    const isSelected = String(button.dataset.selectRoomId) === String(room.id);
-                    button.textContent = isSelected ? 'Habitacion seleccionada' : 'Elegir esta habitacion';
+                    card.classList.toggle('is-selected', String(card.dataset.roomCard) === String(category.id));
                 });
             };
 
@@ -1561,6 +1545,8 @@
             const fetchAvailability = async () => {
                 setSummaryDefaults();
                 availabilityLoaded = false;
+                currentQuote = null;
+                syncAcceptTermsState();
                 setAvailabilityMessage(@json(__('public.booking.searching')));
                 resultsContainer.innerHTML = `<div class="empty-state-public">${@json(__('public.booking.searching'))}</div>`;
 
@@ -1576,33 +1562,31 @@
                     }
 
                     const payload = await response.json();
-                    availabilityLoaded = true;
-                    const availableRooms = payload.rooms ?? [];
-                    const previousRoomId = roomIdInput.value;
-                    const selectedStillAvailable = roomIdInput.value
-                        ? availableRooms.some((room) => String(room.id) === String(roomIdInput.value))
-                        : false;
-                    const selectedRoom = selectedStillAvailable
-                        ? availableRooms.find((room) => String(room.id) === String(roomIdInput.value))
-                        : bestAvailableRoom(availableRooms);
+                    availableCategories = payload.room_types ?? [];
+                    availabilityLoaded = Boolean(payload.available);
+                    const selectedCategory = availableCategories.find((category) =>
+                        String(category.id) === String(selectedAvailableTypeId || '') && Number(category.available_rooms_count) > 0
+                    );
 
-                    selectAvailableRoom(selectedRoom);
-                    renderAvailabilityResults(availableRooms);
-                    selectAvailableRoom(selectedRoom);
+                    renderAvailabilityResults(availableCategories);
 
-                    if (payload.available && selectedRoom) {
-                        const message = previousRoomId && !selectedStillAvailable
-                            ? @json(__('public.booking.auto_room_changed'))
-                            : @json(__('public.booking.ready'));
-
-                        setAvailabilityMessage(message);
+                    if (selectedCategory) {
+                        selectRoomCategory(selectedCategory);
+                        setAvailabilityMessage(@json(__('public.booking.ready')));
                         await fetchQuote();
                     } else {
-                        setAvailabilityMessage(@json(__('public.booking.availability_none')));
-                        summary.roomType.textContent = '-';
-                        summary.sideRoom.textContent = '-';
+                        selectRoomCategory(null);
+                        setSummaryDefaults();
+                        setAvailabilityMessage(payload.available
+                            ? @json(__('public.booking.select_category_to_continue'))
+                            : @json(__('public.booking.availability_none')));
                     }
                 } catch (error) {
+                    availabilityLoaded = false;
+                    currentQuote = null;
+                    selectRoomCategory(null);
+                    setSummaryDefaults();
+                    syncAcceptTermsState();
                     setAvailabilityMessage(error.message);
                     resultsContainer.innerHTML = `<div class="empty-state-public">${error.message}</div>`;
                 }
@@ -1614,18 +1598,15 @@
                     return;
                 }
 
-                const selectedRoomName = selectedRoomLabel || (roomTypeSelect.selectedOptions[0]?.dataset?.name ?? '-');
-                summary.roomType.textContent = selectedRoomName;
-                summary.sideRoom.textContent = selectedRoomName;
+                const selectedCategoryName = selectedRoomLabel || (roomTypeSelect.selectedOptions[0]?.dataset?.name ?? '-');
+                summary.roomType.textContent = selectedCategoryName;
+                summary.sideRoom.textContent = selectedCategoryName;
                 setText(summary.pricePerNight, @json(__('public.booking.searching')));
                 summary.discount.textContent = @json(__('public.booking.searching'));
                 setText(summary.total, @json(__('public.booking.searching')));
 
                 const formData = new FormData();
                 formData.append('room_type_id', roomTypeSelect.value);
-                if (roomIdInput.value) {
-                    formData.append('room_id', roomIdInput.value);
-                }
                 formData.append('check_in', fields.checkIn.value);
                 formData.append('check_out', fields.checkOut.value);
                 formData.append('adults', fields.adults.value);
@@ -1677,7 +1658,7 @@
                     setText(summary.sideDeposit, '-');
                     setText(summary.sideTotal, '-');
                     depositHelp.textContent = 'El monto se muestra unicamente en el paso de pago.';
-                    paymentAmountHelp.textContent = 'Primero elige una habitacion para ver el anticipo minimo requerido.';
+                    paymentAmountHelp.textContent = 'Primero elige una categoria para ver el anticipo minimo requerido.';
                     currentQuote = null;
                     syncAcceptTermsState();
                     setAvailabilityMessage(error.message);
@@ -1693,12 +1674,11 @@
                     return;
                 }
 
-                selectAvailableRoom({
-                    id: button.dataset.selectRoomId || '',
-                    room_type_id: button.dataset.selectRoomType,
-                    room_type_name: button.dataset.roomTypeName || '',
-                    number: button.dataset.roomNumber || '',
-                });
+                const category = availableCategories.find((item) => String(item.id) === String(button.dataset.selectRoomType));
+                if (!category || Number(category.available_rooms_count) < 1) return;
+
+                selectRoomCategory(category);
+                renderAvailabilityResults(availableCategories);
 
                 await fetchQuote();
                 setStep(2);
@@ -1708,11 +1688,10 @@
                 field.addEventListener('change', () => {
                     if (field === roomTypeSelect) {
                         selectedAvailableTypeId = null;
-                        roomIdInput.value = '';
                         selectedRoomLabel = '';
-                        const selectedRoomName = roomTypeSelect.selectedOptions[0]?.dataset?.name ?? '-';
-                        summary.roomType.textContent = selectedRoomName;
-                        summary.sideRoom.textContent = selectedRoomName;
+                        const selectedCategoryName = roomTypeSelect.selectedOptions[0]?.dataset?.name ?? '-';
+                        summary.roomType.textContent = selectedCategoryName;
+                        summary.sideRoom.textContent = selectedCategoryName;
                     }
 
                     scheduleAvailabilityFetch();

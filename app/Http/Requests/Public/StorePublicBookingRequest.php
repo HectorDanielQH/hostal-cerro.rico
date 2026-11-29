@@ -4,9 +4,9 @@ namespace App\Http\Requests\Public;
 
 use App\Models\HotelSetting;
 use App\Models\Reservation;
-use App\Models\Room;
 use App\Models\RoomType;
 use App\Services\Reservations\ReservationExpirationService;
+use App\Services\Reservations\RoomTypeAvailabilityService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -24,7 +24,6 @@ class StorePublicBookingRequest extends FormRequest
     {
         return [
             'room_type_id' => ['required', 'exists:room_types,id'],
-            'room_id' => ['required', 'exists:rooms,id'],
             'check_in' => ['required', 'date', 'after_or_equal:today'],
             'check_out' => ['required', 'date', 'after:check_in'],
             'adults' => ['required', 'integer', 'min:1', 'max:20'],
@@ -53,7 +52,6 @@ class StorePublicBookingRequest extends FormRequest
     {
         return [
             'room_type_id' => 'tipo de habitacion',
-            'room_id' => 'habitacion',
             'check_in' => 'fecha de entrada',
             'check_out' => 'fecha de salida',
             'full_name' => 'nombre completo',
@@ -157,19 +155,7 @@ class StorePublicBookingRequest extends FormRequest
                     : 'Para visitantes fuera de Bolivia o clientes extranjeros solo esta habilitado el QR de billetera digital.');
             }
 
-            $hasAvailability = Room::query()
-                ->where('room_type_id', $roomType->id)
-                ->when($this->filled('room_id'), fn ($query) => $query->where('id', $this->integer('room_id')))
-                ->where('is_active', true)
-                ->where('status', 'available')
-                ->whereDoesntHave('reservations', function ($query) use ($checkIn, $checkOut): void {
-                    $query->whereIn('status', Reservation::ACTIVE_STATUSES)
-                        ->where('check_in', '<', $checkOut->toDateString())
-                        ->where('check_out', '>', $checkIn->toDateString());
-                })
-                ->exists();
-
-            if (! $hasAvailability) {
+            if (app(RoomTypeAvailabilityService::class)->availableCount($roomType, $checkIn, $checkOut) < 1) {
                 $validator->errors()->add('room_type_id', 'Ya no hay habitaciones disponibles de este tipo para las fechas seleccionadas.');
             }
         });

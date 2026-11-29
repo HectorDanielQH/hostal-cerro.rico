@@ -13,6 +13,7 @@ use App\Models\Reservation;
 use App\Models\Room;
 use App\Services\Reception\DailyLedgerService;
 use App\Services\HotelOperations\ReservationLedgerService;
+use App\Services\Reservations\RoomTypeAvailabilityService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -50,9 +51,12 @@ class FrontDeskController extends Controller
 
     public function index(DailyLedgerService $dailyLedgerService): View
     {
-        abort_unless(auth()->user()->can('reservas.ver') || auth()->user()->can('habitaciones.ver'), 403);
+        abort_unless(auth()->user()->hasRole('admin') || auth()->user()->can('reservas.ver') || auth()->user()->can('habitaciones.ver'), 403);
 
         $hotelSetting = HotelSetting::current();
+        $onlineReservationRequests = $this->onlineReservationRequests();
+        $dailyLedger = $dailyLedgerService->build(Carbon::today());
+        $dailyLedger['summary']['pending'] += $onlineReservationRequests->count();
 
         return view('adminlte.front-desk.index', [
             'roomStatuses' => self::ROOM_STATUSES,
@@ -63,11 +67,143 @@ class FrontDeskController extends Controller
                 'cleaning' => self::ROOM_STATUSES['cleaning']['label'],
                 'maintenance' => self::ROOM_STATUSES['maintenance']['label'],
             ],
-            'dailyLedger' => $dailyLedgerService->build(Carbon::today()),
+            'dailyLedger' => $dailyLedger,
+            'onlineReservationRequests' => $onlineReservationRequests,
             'pendingPayments' => $this->pendingPaymentsForReception(),
             'supportedCurrencies' => $hotelSetting->supportedCurrencies(),
             'currencySymbols' => $hotelSetting->currencySymbols(),
         ]);
+    }
+
+    public function reservationsCalendar(): View
+    {
+        abort_unless(auth()->user()->hasAnyRole(['admin', 'receptionist']), 403);
+        app(\ColorlibHQ\AdminLte\Plugins\PluginManager::class)->enable('fullcalendar');
+
+        return view('adminlte.front-desk.reservations-calendar', [
+            'rooms' => Room::query()
+                ->where('is_active', true)
+                ->with('roomType')
+                ->orderBy('number')
+                ->get(['id', 'number', 'room_type_id']),
+            'eventsUrl' => route('adminlte.front-desk.calendar.events'),
+        ]);
+    }
+
+    public function reservationsCalendarEvents(Request $request): JsonResponse
+    {
+        abort_unless(auth()->user()->hasAnyRole(['admin', 'receptionist']), 403);
+
+        $filters = $request->validate([
+            'start' => ['required', 'date'],
+            'end' => ['required', 'date', 'after:start'],
+            'status' => ['nullable', 'in:all,pending,confirmed,checked_in,checked_out,cancelled,expired,no_show'],
+            'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
+            'q' => ['nullable', 'string', 'max:120'],
+        ]);
+        $start = Carbon::parse($filters['start'])->startOfDay();
+        $end = Carbon::parse($filters['end'])->startOfDay();
+        $query = Reservation::query()
+            ->with(['customer', 'room.roomType', 'roomType', 'payments', 'guests'])
+            ->whereNotNull('check_in')
+            ->whereNotNull('check_out')
+            ->where('check_in', '<', $end)
+            ->where('check_out', '>', $start)
+            ->when(($filters['status'] ?? 'all') !== 'all', fn ($builder) => $builder->where('status', $filters['status']))
+            ->when(! empty($filters['room_id']), fn ($builder) => $builder->where('room_id', $filters['room_id']))
+            ->when(! empty($filters['q']), function ($builder) use ($filters): void {
+                $term = trim($filters['q']);
+                $builder->where(function ($search) use ($term): void {
+                    $search->where('code', 'ilike', '%'.$term.'%')
+                        ->orWhereHas('customer', fn ($customer) => $customer
+                            ->where('full_name', 'ilike', '%'.$term.'%')
+                            ->orWhere('phone', 'ilike', '%'.$term.'%')
+                            ->orWhere('whatsapp', 'ilike', '%'.$term.'%'))
+                        ->orWhereHas('room', fn ($room) => $room->where('number', 'ilike', '%'.$term.'%'))
+                        ->orWhereHas('roomType', fn ($type) => $type->where('name', 'ilike', '%'.$term.'%'));
+                });
+            })
+            ->orderBy('check_in')
+            ->limit(1000);
+
+        $ledger = app(ReservationLedgerService::class);
+        $canViewPayments = auth()->user()->can('pagos.ver');
+
+        return response()->json($query->get()->map(function (Reservation $reservation) use ($ledger, $canViewPayments): array {
+            $status = self::RESERVATION_STATUSES[$reservation->status] ?? ['label' => 'Sin estado'];
+            $currency = $ledger->displayCurrency($reservation);
+            $endDate = $reservation->status === Reservation::STATUS_CHECKED_OUT && $reservation->checked_out_at
+                ? $reservation->checked_out_at->toDateString()
+                : $reservation->check_out->toDateString();
+            if ($endDate <= $reservation->check_in->toDateString()) {
+                $endDate = $reservation->check_in->copy()->addDay()->toDateString();
+            }
+
+            $props = [
+                'code' => $reservation->code,
+                'status' => $reservation->status,
+                'status_label' => $status['label'],
+                'room' => $reservation->room?->number,
+                'room_type' => $reservation->roomType?->name ?? $reservation->room?->roomType?->name,
+                'customer' => $reservation->customer?->full_name ?? 'Cliente sin nombre',
+                'phone' => $reservation->customer?->phone,
+                'whatsapp' => $reservation->customer?->whatsapp,
+                'email' => $reservation->customer?->email,
+                'document' => trim(($reservation->customer?->document_type ? strtoupper($reservation->customer->document_type).' ' : '').($reservation->customer?->document_number ?? '')),
+                'nationality' => $reservation->customer?->nationality,
+                'city' => $reservation->customer?->city,
+                'country' => $reservation->customer?->country,
+                'source' => $reservation->source === 'website' ? 'Pagina web' : 'Recepcion',
+                'check_in' => $reservation->check_in->format('d/m/Y'),
+                'check_out' => $reservation->check_out->format('d/m/Y'),
+                'checked_in_at' => $reservation->checked_in_at?->format('d/m/Y H:i'),
+                'checked_out_at' => $reservation->checked_out_at?->format('d/m/Y H:i'),
+                'cancelled_at' => $reservation->cancelled_at?->format('d/m/Y H:i'),
+                'cancellation_reason' => $reservation->cancellation_reason,
+                'adults' => (int) $reservation->adults,
+                'children' => (int) $reservation->children,
+                'nights' => (int) $reservation->nights,
+                'notes' => $reservation->special_requests ?: $reservation->internal_notes,
+                'payments_visible' => $canViewPayments,
+                'guests' => $reservation->guests->map(fn ($guest): array => [
+                    'name' => $guest->full_name,
+                    'document' => trim(($guest->document_type ? strtoupper($guest->document_type).' ' : '').($guest->document_number ?? '')),
+                    'nationality' => $guest->nationality,
+                ])->values(),
+            ];
+
+            if ($canViewPayments) {
+                $props['total'] = $ledger->amountFromBaseForDisplay($reservation, (float) $reservation->total_amount, $currency);
+                $props['paid'] = $ledger->amountFromBaseForDisplay($reservation, (float) $reservation->paid_amount, $currency);
+                $props['balance'] = $ledger->amountFromBaseForDisplay($reservation, (float) $reservation->balance_amount, $currency);
+                $props['currency'] = $currency;
+                $props['payments'] = $reservation->payments->sortByDesc('created_at')->map(fn (Payment $payment): array => [
+                    'code' => $payment->code,
+                    'amount' => (float) $payment->amount,
+                    'currency' => $payment->currency ?: 'BOB',
+                    'method' => Reservation::PREFERRED_PAYMENT_METHODS[$payment->payment_method] ?? ucfirst($payment->payment_method),
+                    'status' => self::PAYMENT_STATUSES[$payment->status] ?? 'Sin estado',
+                    'date' => $payment->payment_date?->format('d/m/Y'),
+                    'receipt' => $payment->receipt_image ? route('adminlte.payments.receipt', $payment) : null,
+                ])->values();
+            }
+
+            return [
+                'id' => $reservation->id,
+                'title' => ($reservation->room?->number ? 'Hab. '.$reservation->room->number.' · ' : 'Sin habitación · ').$props['customer'],
+                'start' => $reservation->check_in->toDateString(),
+                'end' => $endDate,
+                'allDay' => true,
+                'backgroundColor' => match ($reservation->status) {
+                    Reservation::STATUS_PENDING => '#f59e0b',
+                    Reservation::STATUS_CONFIRMED => '#198754',
+                    Reservation::STATUS_CHECKED_IN => '#dc3545',
+                    default => '#6c757d',
+                },
+                'borderColor' => 'transparent',
+                'extendedProps' => $props,
+            ];
+        }));
     }
 
     public function summary(): JsonResponse
@@ -709,5 +845,40 @@ class FrontDeskController extends Controller
             ->orderByDesc('created_at')
             ->limit(6)
             ->get();
+    }
+
+    private function onlineReservationRequests()
+    {
+        if (! auth()->user()->hasRole('admin') && ! auth()->user()->can('reservas.ver')) {
+            return collect();
+        }
+
+        $availability = app(RoomTypeAvailabilityService::class);
+
+        return Payment::query()
+            ->with(['reservation.roomType', 'customer'])
+            ->where('status', Payment::STATUS_PENDING)
+            ->whereHas('reservation', fn ($query) => $query
+                ->where('source', 'website')
+                ->where('status', Reservation::STATUS_PENDING)
+                ->whereNull('room_id'))
+            ->orderBy('created_at')
+            ->get()
+            ->map(function (Payment $payment) use ($availability): array {
+                $reservation = $payment->reservation;
+                $roomType = $reservation?->roomType;
+                $rooms = collect();
+
+                if ($roomType && $reservation) {
+                    $rooms = $availability->assignableRoomsForHeldReservation($reservation);
+                }
+
+                return [
+                    'payment' => $payment,
+                    'reservation' => $reservation,
+                    'customer' => $payment->customer,
+                    'rooms' => $rooms,
+                ];
+            });
     }
 }

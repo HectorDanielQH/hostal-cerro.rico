@@ -2017,6 +2017,28 @@ a {
     font-weight: 750;
 }
 
+.room-category-card__amenities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+    margin: 0 0 1.15rem;
+}
+
+.room-category-card__amenities span {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .55rem .75rem;
+    border: 1px solid rgba(var(--public-primary-rgb), .13);
+    border-radius: 999px;
+    background: rgba(var(--public-primary-rgb), .055);
+    color: var(--public-text);
+    font-size: .82rem;
+    font-weight: 750;
+}
+
+.room-category-card__amenities i { color: var(--public-primary); }
+
 @media (max-width: 767.98px) {
     .room-category-card { grid-template-columns: 1fr; }
     .room-category-card__gallery {

@@ -324,10 +324,16 @@ return [
             'can' => 'view-expanded-hotel-menu',
         ],
         [
-            'text' => 'Libro de recepcion',
+            'text' => 'Reservas y habitaciones',
             'route' => 'adminlte.front-desk.index',
             'icon' => 'bi bi-journal-text',
             'can' => 'view-reception-workspace-menu',
+        ],
+        [
+            'text' => 'Calendario de reservas',
+            'route' => 'adminlte.front-desk.calendar',
+            'icon' => 'bi bi-calendar3-week',
+            'can' => 'view-reception-calendar-menu',
         ],
         [
             'header' => 'Preparar la venta',

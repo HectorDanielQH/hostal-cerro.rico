@@ -38,12 +38,12 @@ class ReservationPolicy
 
     public function cancel(User $user, Reservation $reservation): bool
     {
-        return $user->can('reservas.cancelar');
+        return $user->hasRole('admin') || $user->can('reservas.cancelar');
     }
 
     public function confirm(User $user, Reservation $reservation): bool
     {
-        return $user->can('reservas.confirmar');
+        return $user->hasRole('admin') || $user->can('reservas.confirmar');
     }
 
     public function checkIn(User $user, Reservation $reservation): bool

@@ -79,7 +79,12 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-security-menu', fn ($user) => $user->hasRole('admin'));
         Gate::define('view-admin-menu', fn ($user) => $user->hasAnyRole(['admin', 'manager']));
         Gate::define('view-reception-menu', fn ($user) => $user->hasAnyRole(['admin', 'manager', 'receptionist']));
-        Gate::define('view-reception-workspace-menu', fn ($user) => $user->hasAnyRole(['admin', 'manager', 'general_manager', 'receptionist']));
+        Gate::define('view-reception-workspace-menu', fn ($user) =>
+            $user->hasAnyRole(['admin', 'manager', 'general_manager', 'receptionist'])
+            || $user->can('reservas.ver')
+            || $user->can('habitaciones.ver')
+        );
+        Gate::define('view-reception-calendar-menu', fn ($user) => $user->hasAnyRole(['admin', 'receptionist']));
         Gate::define('view-expanded-hotel-menu', fn ($user) => $user->hasAnyRole(['admin', 'manager', 'general_manager']));
         Gate::define('view-client-menu', fn ($user) => $user->hasRole('client'));
         Gate::define('view-reports-menu', fn ($user) => $user->hasAnyRole(['admin', 'manager', 'general_manager']));

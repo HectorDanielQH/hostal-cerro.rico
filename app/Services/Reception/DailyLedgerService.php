@@ -80,6 +80,10 @@ class DailyLedgerService
         $customer = $reservation?->customer;
         $nights = $reservation ? max((int) $reservation->nights, 1) : null;
         $people = $reservation ? (int) $reservation->adults + (int) $reservation->children : null;
+        $hasActiveCheckIn = $room->reservations->contains(
+            fn (Reservation $item): bool => $item->status === Reservation::STATUS_CHECKED_IN
+        );
+        $effectiveRoomStatus = $hasActiveCheckIn ? 'occupied' : $room->status;
         $ledgerStatus = $this->ledgerStatus($room, $reservation);
         $roomReservations = $this->roomReservationsForModal($room);
         $roomPayments = $this->roomPaymentsForModal($roomReservations);
@@ -89,12 +93,12 @@ class DailyLedgerService
             'reservation' => $reservation,
             'room_number' => $room->number,
             'room_type' => $room->roomType?->name ?? 'Sin tipo',
-            'room_status' => $room->status,
-            'room_status_label' => $this->roomStatusLabel((string) $room->status),
+            'room_status' => $effectiveRoomStatus,
+            'room_status_label' => $this->roomStatusLabel((string) $effectiveRoomStatus),
             'ledger_status' => $ledgerStatus,
             'ledger_status_label' => $this->ledgerStatusLabel($ledgerStatus),
             'ledger_status_class' => $this->ledgerStatusClass($ledgerStatus),
-            'status_options' => $this->statusOptions(),
+            'status_options' => $this->statusOptions($hasActiveCheckIn),
             'customer_name' => $customer?->full_name,
             'customer_phone' => $customer?->phone ?: $customer?->whatsapp,
             'customer_city' => $customer?->city,
@@ -341,8 +345,12 @@ class DailyLedgerService
         };
     }
 
-    private function statusOptions(): array
+    private function statusOptions(bool $hasActiveCheckIn = false): array
     {
+        if ($hasActiveCheckIn) {
+            return [['value' => 'occupied', 'label' => 'Ocupada']];
+        }
+
         return [
             ['value' => 'available', 'label' => 'Disponible'],
             ['value' => 'reserved', 'label' => 'Reservada'],

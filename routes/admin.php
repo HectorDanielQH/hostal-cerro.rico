@@ -367,6 +367,14 @@ Route::middleware(['web', 'auth'])
                     ->middleware('permission:pagos.confirmar')
                     ->name('confirm');
 
+                Route::post('{payment}/confirm-online-reservation', [PaymentController::class, 'confirmOnlineReservation'])
+                    ->middleware(['role_or_permission:admin|pagos.confirmar', 'role_or_permission:admin|reservas.confirmar'])
+                    ->name('confirm-online-reservation');
+
+                Route::post('{payment}/reject-online-reservation', [PaymentController::class, 'rejectOnlineReservation'])
+                    ->middleware(['role_or_permission:admin|pagos.rechazar', 'role_or_permission:admin|reservas.cancelar'])
+                    ->name('reject-online-reservation');
+
                 Route::post('{payment}/reject', [PaymentController::class, 'reject'])
                     ->middleware('permission:pagos.rechazar')
                     ->name('reject');
@@ -423,8 +431,16 @@ Route::middleware(['web', 'auth'])
         Route::prefix('front-desk')
             ->name('front-desk.')
             ->group(function (): void {
+                Route::get('reservations-calendar', [FrontDeskController::class, 'reservationsCalendar'])
+                    ->middleware('role:admin|receptionist')
+                    ->name('calendar');
+
+                Route::get('reservations-calendar/events', [FrontDeskController::class, 'reservationsCalendarEvents'])
+                    ->middleware('role:admin|receptionist')
+                    ->name('calendar.events');
+
                 Route::get('/', [FrontDeskController::class, 'index'])
-                    ->middleware('permission:reservas.ver|habitaciones.ver')
+                    ->middleware('role_or_permission:admin|reservas.ver|habitaciones.ver')
                     ->name('index');
 
                 Route::get('summary', [FrontDeskController::class, 'summary'])

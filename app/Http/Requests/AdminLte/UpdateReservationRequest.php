@@ -6,6 +6,7 @@ use App\Models\Promotion;
 use App\Models\Reservation;
 use App\Models\Room;
 use App\Models\HotelSetting;
+use App\Services\Reservations\RoomTypeAvailabilityService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
@@ -95,6 +96,17 @@ class UpdateReservationRequest extends FormRequest
 
             if ($crossingReservationExists) {
                 $validator->errors()->add('room_id', 'La habitacion ya tiene otra reserva activa que se cruza con el rango de fechas seleccionado.');
+            }
+
+            $availability = app(RoomTypeAvailabilityService::class);
+            $preservingOccupiedRoom = $reservation->status === Reservation::STATUS_CHECKED_IN
+                && (int) $reservation->room_id === (int) $room->id
+                && $room->status === 'occupied';
+            if (! $preservingOccupiedRoom && (
+                $availability->availableCount($room->roomType, $checkIn, $checkOut, $reservation->id) < 1
+                || ! $availability->availableRoomsQuery($room->roomType, $checkIn, $checkOut, $reservation->id)->whereKey($room->id)->exists()
+            )) {
+                $validator->errors()->add('room_id', 'La categoria ya no tiene cupo disponible para esas fechas. Revisa las solicitudes web pendientes o elige otras fechas.');
             }
 
             $promotionId = $this->input('promotion_id');

@@ -16,9 +16,9 @@
 @section('content_header')
     <section class="ledger-hero">
         <div>
-            <span class="ledger-hero__eyebrow"><i class="bi bi-journal-text" aria-hidden="true"></i> Libro diario</span>
-            <h1>Recepcion de hoy</h1>
-            <p>Una sola pantalla para ver habitaciones, reservas, estados, pagos y comprobantes sin salir del cuaderno.</p>
+            <span class="ledger-hero__eyebrow"><i class="bi bi-journal-text" aria-hidden="true"></i> Recepcion · {{ $ledgerDate->format('d/m/Y') }}</span>
+            <h1>Que necesita atencion?</h1>
+            <p>Busca una habitacion y abre su ficha. Desde ahi puedes revisar reservas, pagos y registrar entradas o salidas.</p>
         </div>
         <div class="ledger-hero__actions">
             @can('caja.ver')
@@ -31,15 +31,112 @@
 @stop
 
 @section('content')
-    <section class="ledger-summary" aria-label="Resumen del dia">
-        <article><i class="bi bi-calendar3" aria-hidden="true"></i><span>Fecha</span><strong>{{ $ledgerDate->format('d/m/Y') }}</strong><small>{{ ucfirst($ledgerDate->translatedFormat('l')) }}</small></article>
-        <article class="ledger-summary--green"><i class="bi bi-check2-circle" aria-hidden="true"></i><span>Disponibles</span><strong>{{ $summary['available'] }}</strong><small>listas para vender</small></article>
-        <article class="ledger-summary--amber"><i class="bi bi-calendar-check" aria-hidden="true"></i><span>Reservadas</span><strong>{{ $summary['reserved'] }}</strong><small>con solicitud o reserva</small></article>
-        <article class="ledger-summary--red"><i class="bi bi-person-fill-lock" aria-hidden="true"></i><span>Ocupadas</span><strong>{{ $summary['occupied'] }}</strong><small>con huesped alojado</small></article>
-        <article class="ledger-summary--cyan"><i class="bi bi-stars" aria-hidden="true"></i><span>Limpieza</span><strong>{{ $summary['cleaning'] ?? 0 }}</strong><small>no vender todavia</small></article>
-        <article class="ledger-summary--dark"><i class="bi bi-tools" aria-hidden="true"></i><span>Reparacion</span><strong>{{ $summary['maintenance'] ?? 0 }}</strong><small>fuera de venta</small></article>
-        <article class="ledger-summary--blue"><i class="bi bi-bell" aria-hidden="true"></i><span>Para atender</span><strong>{{ $summary['arrivals'] + $summary['departures'] + $summary['pending'] + $cancellationRequests->count() }}</strong><small>entradas, salidas, pendientes o anulaciones</small></article>
+    <section class="ledger-summary" aria-label="Filtrar habitaciones">
+        <button type="button" class="ledger-summary-card is-active" data-ledger-filter="all" aria-pressed="true"><i class="bi bi-grid" aria-hidden="true"></i><span>Todas</span><strong>{{ $summary['total_rooms'] }}</strong><small>Ver todas</small></button>
+        <button type="button" class="ledger-summary-card ledger-summary--green" data-ledger-filter="available" aria-pressed="false"><i class="bi bi-check-circle" aria-hidden="true"></i><span>Libres</span><strong>{{ $summary['available'] }}</strong><small>Se pueden reservar</small></button>
+        <button type="button" class="ledger-summary-card ledger-summary--amber" data-ledger-filter="reserved" aria-pressed="false"><i class="bi bi-calendar-check" aria-hidden="true"></i><span>Reservadas</span><strong>{{ $summary['reserved'] }}</strong><small>Tienen una reserva</small></button>
+        <button type="button" class="ledger-summary-card ledger-summary--red" data-ledger-filter="occupied" aria-pressed="false"><i class="bi bi-person-fill-lock" aria-hidden="true"></i><span>Ocupadas</span><strong>{{ $summary['occupied'] }}</strong><small>Hay un huesped dentro</small></button>
+        <button type="button" class="ledger-summary-card ledger-summary--cyan" data-ledger-filter="cleaning" aria-pressed="false"><i class="bi bi-stars" aria-hidden="true"></i><span>En limpieza</span><strong>{{ $summary['cleaning'] ?? 0 }}</strong><small>Aun no estan listas</small></button>
+        <button type="button" class="ledger-summary-card ledger-summary--dark" data-ledger-filter="maintenance" aria-pressed="false"><i class="bi bi-tools" aria-hidden="true"></i><span>En reparacion</span><strong>{{ $summary['maintenance'] ?? 0 }}</strong><small>No estan disponibles</small></button>
+        <button type="button" class="ledger-summary-card ledger-summary--blue" data-ledger-filter="pending" aria-pressed="false"><i class="bi bi-bell" aria-hidden="true"></i><span>Pendientes</span><strong>{{ $summary['pending'] + $cancellationRequests->count() }}</strong><small>Revisar solicitudes</small></button>
     </section>
+
+    @if ($onlineReservationRequests->isNotEmpty())
+        <section class="ledger-online-queue" aria-label="Solicitudes de reserva web por revisar">
+            <div class="ledger-online-queue__head">
+                <div>
+                    <span><i class="bi bi-globe2" aria-hidden="true"></i> Solicitudes de la pagina web</span>
+                    <h2>Revisa el comprobante y asigna la habitacion</h2>
+                    <p>El cliente eligio una categoria. La reserva se confirma solo despues de validar el pago y asignar un cuarto libre.</p>
+                </div>
+                <strong>{{ $onlineReservationRequests->count() }} por revisar</strong>
+            </div>
+            <div class="ledger-online-queue__list">
+                @foreach ($onlineReservationRequests as $item)
+                    @php
+                        $requestPayment = $item['payment'];
+                        $requestReservation = $item['reservation'];
+                        $requestCustomer = $item['customer'];
+                        $requestRooms = $item['rooms'];
+                        $requestSymbol = $currencySymbols[$requestPayment->currency] ?? ($requestPayment->currency === 'USD' ? '$us' : 'Bs.');
+                        $requestExchangeRate = max((float) ($requestPayment->exchange_rate ?? 1), 0.0001);
+                        $requestTotal = (float) $requestReservation->total_amount / ($requestPayment->currency === 'USD' ? $requestExchangeRate : 1);
+                        $requestDeposit = (float) $requestReservation->deposit_amount_required / ($requestPayment->currency === 'USD' ? $requestExchangeRate : 1);
+                        $requestPhone = preg_replace('/\D+/', '', (string) ($requestCustomer?->whatsapp ?: $requestCustomer?->phone));
+                        if (strlen($requestPhone) === 8) $requestPhone = '591'.$requestPhone;
+                        $requestWhatsappUrl = strlen($requestPhone) >= 8 ? 'https://wa.me/'.$requestPhone : null;
+                        $requestDocument = trim(($requestCustomer?->document_type ? strtoupper($requestCustomer->document_type).' ' : '').($requestCustomer?->document_number ?? ''));
+                    @endphp
+                    <article class="ledger-online-card" data-online-request-card data-payment-id="{{ $requestPayment->id }}">
+                        <div class="ledger-online-card__title">
+                            <div>
+                                <span>{{ $requestReservation->code }} · {{ $requestReservation->roomType?->name ?? 'Categoria eliminada' }}</span>
+                                <h3>{{ $requestCustomer?->full_name ?? 'Cliente sin nombre' }}</h3>
+                                <small>{{ $requestCustomer?->phone ?: 'Sin telefono' }}{{ $requestCustomer?->email ? ' · '.$requestCustomer->email : '' }}</small>
+                                @if ($requestCustomer?->is_company)
+                                    <small>Empresa: {{ $requestCustomer->company_name ?: $requestCustomer->full_name }}{{ $requestCustomer->tax_number ? ' · NIT '.$requestCustomer->tax_number : '' }}</small>
+                                @endif
+                            </div>
+                            <span class="ledger-online-status">Pendiente</span>
+                        </div>
+                        <div class="ledger-online-card__facts">
+                            <div><span>Estadia</span><strong>{{ $requestReservation->check_in?->format('d/m/Y') }} al {{ $requestReservation->check_out?->format('d/m/Y') }}</strong></div>
+                            <div><span>Huespedes</span><strong>{{ $requestReservation->adults }} adultos · {{ $requestReservation->children }} ninos</strong></div>
+                            <div><span>Documento</span><strong>{{ $requestDocument ?: 'Sin documento' }}</strong></div>
+                            <div><span>Nacionalidad / ciudad</span><strong>{{ $requestCustomer?->nationality ?: 'No indicada' }}{{ $requestCustomer?->city ? ' · '.$requestCustomer->city : '' }}</strong></div>
+                            @can('pagos.ver')
+                                <div><span>Comprobante</span><strong>{{ $requestPayment->code }} · {{ $requestPayment->payment_method }}</strong></div>
+                                <div><span>Anticipo minimo ({{ $requestReservation->deposit_percentage }}%)</span><strong>{{ $requestSymbol }} {{ number_format($requestDeposit, 2, '.', ',') }}</strong></div>
+                                <div><span>Total de estadia</span><strong>{{ $requestSymbol }} {{ number_format($requestTotal, 2, '.', ',') }}</strong></div>
+                                <div><span>Monto del comprobante</span><strong>{{ $requestSymbol }} {{ number_format((float) $requestPayment->amount, 2, '.', ',') }}@if ($requestPayment->currency === 'USD')<small>Equivale a Bs. {{ number_format((float) $requestPayment->amount_base, 2, '.', ',') }} en la contabilidad.</small>@endif</strong></div>
+                                @if ($requestPayment->reference_number)
+                                    <div><span>Referencia del pago</span><strong>{{ $requestPayment->reference_number }}</strong></div>
+                                @endif
+                            @endif
+                        </div>
+                        @if ($requestWhatsappUrl)
+                            <a class="ledger-whatsapp-link align-self-start" href="{{ $requestWhatsappUrl }}" target="_blank" rel="noopener">
+                                <i class="bi bi-whatsapp" aria-hidden="true"></i> Contactar por WhatsApp
+                            </a>
+                        @endif
+                        @can('pagos.ver')
+                            @if ($requestPayment->receipt_image)
+                                <a class="btn btn-outline-secondary btn-sm align-self-start" href="{{ route('adminlte.payments.receipt', $requestPayment) }}" target="_blank" rel="noopener">
+                                    <i class="bi bi-paperclip me-1" aria-hidden="true"></i> Ver comprobante
+                                </a>
+                            @else
+                                <div class="ledger-online-warning"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i> Esta solicitud no tiene un archivo de comprobante.</div>
+                            @endif
+                        @endif
+                        @if (auth()->user()->hasRole('admin') || (auth()->user()->can('reservas.confirmar') && auth()->user()->can('pagos.confirmar')))
+                                <form class="ledger-online-approve-form" action="{{ route('adminlte.payments.confirm-online-reservation', $requestPayment) }}" method="post">
+                                    @csrf
+                                    <label class="form-label fw-bold" for="online-room-{{ $requestPayment->id }}">Habitacion para estas fechas</label>
+                                    <div class="ledger-online-card__actions">
+                                        <select class="form-select" id="online-room-{{ $requestPayment->id }}" name="room_id" required {{ $requestRooms->isEmpty() ? 'disabled' : '' }}>
+                                            <option value="">{{ $requestRooms->isEmpty() ? 'No hay cuartos disponibles para estas fechas' : 'Selecciona un cuarto disponible' }}</option>
+                                            @foreach ($requestRooms as $availableRoom)
+                                                <option value="{{ $availableRoom->id }}">Habitacion {{ $availableRoom->number }}</option>
+                                            @endforeach
+                                        </select>
+                                        <button class="btn btn-success fw-bold" type="submit" {{ $requestRooms->isEmpty() || ! $requestPayment->receipt_image ? 'disabled' : '' }}>
+                                            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Aprobar comprobante y reserva
+                                        </button>
+                                        @if (auth()->user()->hasRole('admin') || (auth()->user()->can('pagos.rechazar') && auth()->user()->can('reservas.cancelar')))
+                                            <button class="btn btn-outline-danger ledger-online-reject-button" type="button" data-url="{{ route('adminlte.payments.reject-online-reservation', $requestPayment) }}">
+                                                <i class="bi bi-x-circle me-1" aria-hidden="true"></i> Rechazar y cancelar
+                                            </button>
+                                        @endif
+                                    </div>
+                                </form>
+                        @else
+                            <div class="ledger-online-warning"><i class="bi bi-lock me-1" aria-hidden="true"></i> Puedes revisar la solicitud. Para aprobarla, pide los permisos de confirmar reservas y pagos.</div>
+                        @endif
+                    </article>
+                @endforeach
+            </div>
+        </section>
+    @endif
 
     @if ($cancellationRequests->isNotEmpty())
         <section class="ledger-cancellation-requests" aria-label="Solicitudes de anulacion de reservas">
@@ -154,20 +251,22 @@
 
     <section class="ledger-search-panel">
         <div>
-            <label for="ledger-search-input">Buscar en recepcion</label>
+            <label for="ledger-search-input">Encuentra una habitacion o persona</label>
             <div class="ledger-search-box">
                 <i class="bi bi-search" aria-hidden="true"></i>
-                <input type="search" id="ledger-search-input" placeholder="Busca por habitacion, cliente, codigo, telefono, estado o fecha...">
+                <input type="search" id="ledger-search-input" placeholder="Ejemplo: 12D, Maria o telefono">
             </div>
-            <small>Ejemplo: 12D, Rosario, RES-2026, ocupado, limpieza, pendiente.</small>
+            <small>Escribe un numero de habitacion, nombre o telefono. Los cuadros de arriba filtran por estado.</small>
         </div>
-        <button type="button" class="btn btn-outline-secondary" id="ledger-clear-search">Limpiar busqueda</button>
+        <button type="button" class="btn btn-outline-secondary" id="ledger-clear-search"><i class="bi bi-x-circle me-1"></i> Borrar busqueda</button>
     </section>
+
+    <div id="ledger-filter-empty" class="ledger-modal-empty d-none mb-3" role="status">No encontramos habitaciones con esos datos. Prueba otra busqueda o estado.</div>
 
     <section class="ledger-help">
         <div>
             <strong>Como usar esta pantalla</strong>
-            <span>Lee por habitacion. Primero mira el color y el estado; despues usa los botones de la misma fila para registrar, ampliar o revisar reservas.</span>
+            <span>Elige un estado arriba o busca por nombre. Luego pulsa "Abrir ficha" en la habitacion para ver el calendario, pagos y acciones.</span>
         </div>
         <div>
             <strong>Colores</strong>
@@ -178,10 +277,10 @@
     <section class="ledger-paper">
         <div class="ledger-paper__top">
             <div>
-                <span>Control de habitaciones</span>
+                <span>Reservas y habitaciones</span>
                 <strong>{{ ucfirst($ledgerDate->translatedFormat('l d/m/Y')) }}</strong>
             </div>
-            <p>Usa esta tabla como el libro fisico: habitacion, huesped, estadia, estado y acciones principales.</p>
+            <p>Busca la habitacion y pulsa "Abrir ficha" para ver sus fechas, cliente y pagos.</p>
         </div>
 
         <div class="table-responsive">
@@ -200,11 +299,6 @@
                 <tbody>
                     @forelse ($ledgerRows as $row)
                         @php
-                            $roomReservationsPreview = collect($row['room_reservations'])
-                                ->filter(fn ($reservation) => in_array($reservation['status'] ?? '', ['pending', 'confirmed', 'checked_in'], true))
-                                ->sortBy('check_in_iso')
-                                ->take(3)
-                                ->values();
                             $onlineRequestsCount = collect($row['room_reservations'])
                                 ->filter(fn ($reservation) => ($reservation['is_online_request'] ?? false) === true)
                                 ->count();
@@ -225,6 +319,8 @@
                         <tr class="{{ $row['ledger_status_class'] }}"
                             data-ledger-row
                             data-room-id="{{ $row['room']->id }}"
+                            data-ledger-status="{{ $row['ledger_status'] }}"
+                            data-reservation-state="{{ $row['reservation_status'] ?? '' }}"
                             data-search="{{ \Illuminate\Support\Str::lower(collect([
                                 $row['room_number'],
                                 $row['room_type'],
@@ -291,60 +387,12 @@
                             <td class="text-end" data-label="Acciones">
                                 <script type="application/json" id="ledger-room-data-{{ $row['room']->id }}">@json($roomData)</script>
                                 <div class="ledger-action-panel">
-                                    @if ($roomReservationsPreview->isNotEmpty())
-                                        <div class="ledger-reservation-preview">
-                                            <span>Reservados</span>
-                                            @foreach ($roomReservationsPreview as $reservationPreview)
-                                                <button type="button"
-                                                    class="ledger-reservation-preview__item ledger-info-btn"
-                                                    data-modal-type="reservations"
-                                                    data-room-id="{{ $row['room']->id }}">
-                                                    <strong>{{ $reservationPreview['customer'] ?? 'Cliente' }}</strong>
-                                                    <small>{{ $reservationPreview['check_in'] ?? '-' }} al {{ $reservationPreview['check_out'] ?? '-' }}</small>
-                                                </button>
-                                            @endforeach
-                                        </div>
+                                    @if ($onlineRequestsCount > 0)
+                                        <span class="ledger-request-count"><i class="bi bi-bell-fill me-1" aria-hidden="true"></i>{{ $onlineRequestsCount }} solicitud(es)</span>
                                     @endif
-
-                                    <div class="ledger-actions">
-                                        @if ($onlineRequestsCount > 0)
-                                            <button type="button" class="btn btn-danger btn-sm ledger-info-btn ledger-online-request-btn" data-modal-type="reservations" data-room-id="{{ $row['room']->id }}">
-                                                🙋 Quieren reservar
-                                            </button>
-                                        @endif
-                                        <button type="button" class="btn btn-outline-dark btn-sm ledger-info-btn" data-modal-type="status" data-room-id="{{ $row['room']->id }}">
-                                            ⚙️ Estado
-                                        </button>
-                                        <button type="button" class="btn btn-outline-primary btn-sm ledger-info-btn" data-modal-type="reservations" data-room-id="{{ $row['room']->id }}">
-                                            👥 Ver reservados
-                                        </button>
-                                        <button type="button" class="btn btn-outline-info btn-sm ledger-info-btn" data-modal-type="reservations" data-room-id="{{ $row['room']->id }}">
-                                            📅 Calendario
-                                        </button>
-                                        @can('reservas.crear')
-                                            <button type="button" class="btn btn-warning btn-sm ledger-new-reservation-btn"
-                                                data-room-id="{{ $row['room']->id }}"
-                                                data-room-number="{{ $row['room_number'] }}">
-                                                ➕ Nueva
-                                            </button>
-                                        @endcan
-
-                                        @if ($row['can_checkin'])
-                                            <button type="button" class="btn btn-success btn-sm ledger-action"
-                                                data-action-url="{{ route('adminlte.front-desk.check-in', $row['reservation']) }}"
-                                                data-action-title="Registrar entrada de {{ $row['customer_name'] }}">
-                                                ✅ Entrada
-                                            </button>
-                                        @endif
-                                        @if ($row['can_checkout'])
-                                            <button type="button" class="btn btn-primary btn-sm ledger-action"
-                                                data-action-url="{{ route('adminlte.front-desk.check-out', $row['reservation']) }}"
-                                                data-action-title="Registrar salida de {{ $row['customer_name'] }}"
-                                                data-force-checkout="{{ $row['balance'] > 0 ? '1' : '0' }}">
-                                                🚪 Salida
-                                            </button>
-                                        @endif
-                                    </div>
+                                    <button type="button" class="btn btn-primary ledger-info-btn" data-modal-type="reservations" data-room-id="{{ $row['room']->id }}">
+                                        <i class="bi bi-door-open me-1" aria-hidden="true"></i> Abrir ficha
+                                    </button>
                                 </div>
                             </td>
                         </tr>
@@ -395,7 +443,21 @@
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
-                <div class="modal-body" id="ledger-reservations-body"></div>
+                <div class="modal-body">
+                    <div class="ledger-room-quick-actions" aria-label="Acciones de la habitacion">
+                        <p>Que deseas hacer?</p>
+                        <div>
+                            <button type="button" class="btn btn-outline-primary" data-room-modal-action="payments"><i class="bi bi-receipt me-1"></i> Ver pagos</button>
+                            <button type="button" class="btn btn-outline-secondary" data-room-modal-action="status"><i class="bi bi-sliders me-1"></i> Cambiar estado</button>
+                            <button type="button" class="btn btn-outline-success d-none" data-room-modal-action="check-in"><i class="bi bi-box-arrow-in-right me-1"></i> Registrar entrada</button>
+                            <button type="button" class="btn btn-outline-danger d-none" data-room-modal-action="check-out"><i class="bi bi-box-arrow-right me-1"></i> Registrar salida</button>
+                            @can('reservas.crear')
+                                <button type="button" class="btn btn-success" data-room-modal-action="new-reservation"><i class="bi bi-calendar-plus me-1"></i> Hacer reserva</button>
+                            @endcan
+                        </div>
+                    </div>
+                    <div id="ledger-reservations-body"></div>
+                </div>
             </div>
         </div>
     </div>
@@ -959,6 +1021,9 @@
         .ledger-cancellation-requests__head p{margin:0;color:#64748b;font-weight:750}
         .ledger-cancellation-requests__head>strong{padding:.45rem .75rem;border-radius:999px;background:#b91c1c;color:#fff;font-size:.82rem}
         .ledger-cancellation-requests__list{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:.75rem}
+        .ledger-online-queue{margin-bottom:.9rem;padding:1rem;border:1px solid rgba(37,99,235,.18);border-radius:1.15rem;background:linear-gradient(135deg,#eff6ff,#fff 58%,#f0fdf4);box-shadow:0 12px 30px rgba(15,23,42,.07)}
+        .ledger-online-queue__head{display:flex;flex-wrap:wrap;gap:.8rem;align-items:flex-start;justify-content:space-between;margin-bottom:.85rem}.ledger-online-queue__head span{display:inline-flex;gap:.45rem;align-items:center;color:#1d4ed8;font-size:.72rem;font-weight:950;letter-spacing:.08em;text-transform:uppercase}.ledger-online-queue__head h2{margin:.2rem 0;color:#111827;font-size:1.35rem;font-weight:950}.ledger-online-queue__head p{margin:0;color:#64748b;font-weight:750}.ledger-online-queue__head>strong{padding:.45rem .75rem;border-radius:999px;background:#1d4ed8;color:#fff;font-size:.82rem}
+        .ledger-online-queue__list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr));gap:.8rem}.ledger-online-card{display:grid;gap:.75rem;min-width:0;padding:1rem;border:1px solid rgba(37,99,235,.14);border-left:.45rem solid #2563eb;border-radius:1rem;background:#fff;box-shadow:0 .9rem 1.8rem rgba(15,23,42,.07)}.ledger-online-card__title{display:flex;gap:.6rem;align-items:flex-start;justify-content:space-between}.ledger-online-card__title>div{min-width:0}.ledger-online-card__title span:first-child{display:block;color:#1d4ed8;font-size:.73rem;font-weight:950;letter-spacing:.04em}.ledger-online-card__title h3{margin:.15rem 0;color:#111827;font-size:1.12rem;font-weight:950;overflow-wrap:anywhere}.ledger-online-card__title small{color:#64748b;font-weight:750;overflow-wrap:anywhere}.ledger-online-status{flex:none;padding:.3rem .55rem;border-radius:999px;background:#fef3c7;color:#92400e;font-size:.7rem;font-weight:950}.ledger-online-card__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.ledger-online-card__facts>div{min-width:0;padding:.65rem;border-radius:.75rem;background:#f8fafc}.ledger-online-card__facts span,.ledger-online-card__facts strong{display:block}.ledger-online-card__facts span{color:#64748b;font-size:.66rem;font-weight:950;letter-spacing:.04em;text-transform:uppercase}.ledger-online-card__facts strong{margin-top:.12rem;color:#1e293b;font-size:.84rem;overflow-wrap:anywhere}.ledger-online-card__actions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.5rem;align-items:center}.ledger-online-card__actions .btn{white-space:normal}.ledger-online-warning{padding:.65rem .75rem;border-radius:.75rem;background:#fff7ed;color:#9a3412;font-size:.84rem;font-weight:800}.ledger-online-approve-form{display:grid;gap:.35rem}.ledger-online-approve-form>.btn{justify-self:start}
         .ledger-cancellation-card{display:grid;gap:.65rem;padding:.95rem;border-radius:1rem;border:1px solid rgba(185,28,28,.12);border-left:.45rem solid #b91c1c;background:#fff;box-shadow:0 .9rem 1.8rem rgba(15,23,42,.08)}
         .ledger-cancellation-card span,.ledger-cancellation-card strong,.ledger-cancellation-card small{display:block}.ledger-cancellation-card>div:first-child span{color:#b91c1c;font-size:.72rem;font-weight:950;text-transform:uppercase}.ledger-cancellation-card strong{color:#111827;font-size:1.05rem}.ledger-cancellation-card small{color:#64748b;font-weight:750}.ledger-cancellation-card p{margin:0;color:#334155;font-weight:850}.ledger-cancellation-card__meta,.ledger-cancellation-card__actions{display:flex;flex-wrap:wrap;gap:.45rem}.ledger-cancellation-card__meta span{display:inline-flex;gap:.35rem;align-items:center;padding:.32rem .55rem;border-radius:999px;background:#f8fafc;color:#334155;font-size:.74rem;font-weight:850}.ledger-cancellation-card__actions .btn{border-radius:999px;font-weight:850}
         .ledger-stay-alerts__list{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:.75rem}
@@ -1022,7 +1087,11 @@
         .ledger-customer-modal-body{background:#fff}.ledger-customer-modal-body .form-label{margin-bottom:.35rem;color:#212529;font-size:.86rem;font-weight:950}.ledger-customer-modal-body .form-control,.ledger-customer-modal-body .form-select{min-height:2.35rem;border-color:#d9e1ec;border-radius:.45rem;box-shadow:inset 0 1px 2px rgba(15,23,42,.04)}.ledger-customer-modal-body textarea.form-control{min-height:4.8rem}.ledger-customer-modal-body .ledger-guests-panel{border-color:rgba(13,110,253,.25);background:#f8fbff}.ledger-customer-modal-body .ledger-guest-empty{border-color:rgba(13,110,253,.25);color:#64748b}
         .ledger-calendar-booking--no_show{background:#94a3b8;color:#0f172a}
         @media(max-width:1399.98px){.ledger-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:1199.98px){.ledger-help,.ledger-booking-steps,.ledger-booking-guide{grid-template-columns:1fr}}@media(max-width:767.98px){.ledger-hero__actions,.ledger-hero__actions .btn,.ledger-search-panel .btn{width:100%}.ledger-hero__actions .btn{justify-content:center}.ledger-summary,.ledger-calendar-stats,.ledger-detail-grid,.ledger-customer-actions,.ledger-booking-summary-grid{grid-template-columns:1fr}.ledger-search-panel{display:block}.ledger-calendar-nav,.ledger-calendar-nav .btn,.ledger-calendar-jump,.ledger-calendar-jump select,.ledger-calendar-jump input,.ledger-booking-toolbar .btn,.ledger-booking-jump,.ledger-booking-jump select,.ledger-booking-jump input{width:100%;max-width:none}.ledger-calendar-nav .btn,.ledger-booking-toolbar .btn{justify-content:center}.ledger-calendar-jump,.ledger-booking-jump{border-radius:1rem}.ledger-guests-panel__header .btn{width:100%}.ledger-table{min-width:0;border-spacing:0 .8rem}.ledger-table thead{display:none}.ledger-table tbody,.ledger-table tr,.ledger-table td{display:block;width:100%}.ledger-table tbody tr{padding:.85rem;border-radius:1rem;background:#fff;box-shadow:0 .9rem 1.8rem rgba(15,23,42,.08);filter:none}.ledger-table tbody td{display:grid;grid-template-columns:7rem 1fr;gap:.75rem;align-items:center;border:0!important;border-radius:0!important;padding:.5rem .35rem;background:transparent}.ledger-table tbody td::before{content:attr(data-label);color:#64748b;font-size:.72rem;font-weight:950;text-transform:uppercase}.ledger-table tbody td:first-child{box-shadow:none!important}.ledger-action-panel{justify-items:stretch}.ledger-reservation-preview{min-width:0}.ledger-actions{justify-content:flex-start;min-width:0}.ledger-actions .btn{width:100%}.ledger-observation-cell{min-width:0}}
+        @media(max-width:767.98px){.ledger-online-card__facts{grid-template-columns:1fr}.ledger-online-card__actions{grid-template-columns:1fr}.ledger-online-card__actions .btn{width:100%}.ledger-online-queue__head>strong{justify-self:start}}
         @media print{.main-header,.main-sidebar,.content-header,.ledger-hero__actions,.ledger-help,.ledger-actions,.ledger-search-panel{display:none!important}.content-wrapper{margin-left:0!important}.ledger-paper{box-shadow:none}}
+        .ledger-summary button.ledger-summary-card{position:relative;display:grid;grid-template-columns:1fr auto;gap:.12rem .6rem;align-items:center;width:100%;min-width:0;padding:.8rem .9rem;text-align:left;border:1px solid rgba(15,23,42,.09);border-left:.35rem solid #475569;border-radius:1rem;background:#fff;box-shadow:0 12px 30px rgba(15,23,42,.07);color:#334155;transition:box-shadow .15s ease,border-color .15s ease}.ledger-summary-card>i{grid-column:2;grid-row:1 / span 2;color:#64748b;font-size:1.15rem}.ledger-summary-card span{grid-column:1;grid-row:1;font-size:.78rem;font-weight:800}.ledger-summary-card strong{grid-column:1;grid-row:2;color:#111827;font-size:1.65rem;line-height:1.1}.ledger-summary-card small{grid-column:1 / -1;grid-row:3;margin-top:.1rem}.ledger-summary-card:hover,.ledger-summary-card.is-active{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.13),0 12px 30px rgba(15,23,42,.08)}.ledger-summary-card:focus-visible{outline:3px solid rgba(37,99,235,.35);outline-offset:2px}
+        .ledger-room-quick-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.65rem 1rem;margin-bottom:1rem;padding:.85rem 1rem;border:1px solid #dbe4ee;border-radius:1rem;background:#f8fafc}.ledger-room-quick-actions p{margin:0;color:#334155;font-weight:850}.ledger-room-quick-actions>div{display:flex;flex-wrap:wrap;gap:.45rem}.ledger-room-quick-actions .btn{border-radius:.7rem;font-weight:750}.ledger-modal-empty{padding:1.25rem;border:1px dashed #cbd5e1;border-radius:1rem;background:#f8fafc;color:#475569;text-align:center;font-weight:700}
+        @media(max-width:767.98px){.ledger-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.ledger-summary button.ledger-summary-card{padding:.7rem}.ledger-summary-card small{font-size:.68rem}.ledger-room-quick-actions{align-items:stretch}.ledger-room-quick-actions>div{display:grid;grid-template-columns:1fr 1fr}.ledger-room-quick-actions .btn{width:100%;white-space:normal}.ledger-room-quick-actions p{width:100%}}
     </style>
 @endpush
 
@@ -1052,6 +1121,7 @@
         let ledgerSearchInput = document.getElementById('ledger-search-input');
         let ledgerClearSearch = document.getElementById('ledger-clear-search');
         let ledgerRows = Array.from(document.querySelectorAll('[data-ledger-row]'));
+        let activeLedgerFilter = 'all';
         const statusModal = new bootstrap.Modal(document.getElementById('ledgerStatusModal'));
         const reservationsModal = new bootstrap.Modal(document.getElementById('ledgerReservationsModal'));
         const paymentsModal = new bootstrap.Modal(document.getElementById('ledgerPaymentsModal'));
@@ -1080,6 +1150,7 @@
         bindLedgerSearch();
 
         document.addEventListener('click', async (event) => {
+            const roomModalAction = event.target.closest('[data-room-modal-action]');
             const infoButton = event.target.closest('.ledger-info-btn');
             const actionButton = event.target.closest('.ledger-action');
             const paymentAction = event.target.closest('[data-payment-action]');
@@ -1095,6 +1166,20 @@
             const bookingDayButton = event.target.closest('[data-booking-day]');
             const cancellationReviewButton = event.target.closest('.ledger-cancellation-review-btn');
             const cancellationDoneButton = event.target.closest('.ledger-cancellation-done-btn');
+
+            if (roomModalAction && activeReservationsRoom) {
+                const room = activeReservationsRoom;
+                const action = roomModalAction.dataset.roomModalAction;
+                const reservation = room.reservations.find((item) => Number(item.id) === Number(roomModalAction.dataset.reservationId));
+                switchFromReservationsModal(() => {
+                    if (action === 'payments') openPaymentsModal(room);
+                    if (action === 'status') openStatusModal(room);
+                    if (action === 'new-reservation') openNewReservationModal(room);
+                    if (reservation && action === 'check-in') openReservationMovementAction(reservation, 'checkin');
+                    if (reservation && action === 'check-out') openReservationMovementAction(reservation, 'checkout');
+                });
+                return;
+            }
 
             if (cancellationReviewButton) {
                 openCancellationReview(cancellationReviewButton.dataset.roomId, cancellationReviewButton.dataset.reservationId);
@@ -1309,6 +1394,43 @@
         });
 
         document.addEventListener('submit', async (event) => {
+            const approvalForm = event.target.closest('.ledger-online-approve-form');
+            if (approvalForm) {
+                event.preventDefault();
+                if (approvalForm.dataset.saving === 'true') return;
+                if (!approvalForm.reportValidity()) return;
+
+                approvalForm.dataset.saving = 'true';
+                const submitButton = event.submitter || approvalForm.querySelector('button[type="submit"]');
+                const originalButtonHtml = submitButton?.innerHTML;
+                const wasButtonDisabled = submitButton?.disabled ?? false;
+                if (submitButton) {
+                    submitButton.disabled = true;
+                    submitButton.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Aprobando...';
+                }
+                showLoadingAlert('Aprobando solicitud', 'Validamos el comprobante y reservamos la habitacion en una sola operacion.');
+                try {
+                    const response = await fetch(approvalForm.action, {
+                        method: 'POST',
+                        body: new FormData(approvalForm),
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    });
+                    const payload = await safeJsonResponse(response);
+                    if (!response.ok) throw new Error(payload.message || firstValidationMessage(payload) || 'No se pudo aprobar la solicitud.');
+                    await refreshLedgerFromServer(payload.message || 'Comprobante y reserva aprobados.', false);
+                } catch (error) {
+                    closeLoadingAlert();
+                    await notifyError(error.message || 'No se pudo aprobar la solicitud.');
+                } finally {
+                    delete approvalForm.dataset.saving;
+                    if (submitButton) {
+                        submitButton.disabled = wasButtonDisabled;
+                        submitButton.innerHTML = originalButtonHtml;
+                    }
+                }
+                return;
+            }
+
             if (!event.target.matches('#ledger-customer-payment-form')) {
                 return;
             }
@@ -1317,7 +1439,48 @@
             await submitCustomerPayment(event.target);
         });
 
-        document.addEventListener('click', (event) => {
+        document.addEventListener('click', async (event) => {
+            const rejectOnlineButton = event.target.closest('.ledger-online-reject-button');
+            if (rejectOnlineButton) {
+                event.preventDefault();
+                const result = window.Swal
+                    ? await window.Swal.fire({
+                        icon: 'warning',
+                        title: 'Rechazar comprobante y cancelar solicitud',
+                        text: 'La solicitud dejara de retener cupo para esa categoria y fechas.',
+                        input: 'textarea',
+                        inputLabel: 'Motivo (opcional)',
+                        inputPlaceholder: 'Ejemplo: comprobante ilegible o monto no recibido',
+                        showCancelButton: true,
+                        confirmButtonText: 'Rechazar y cancelar',
+                        cancelButtonText: 'Volver',
+                        confirmButtonColor: '#b91c1c',
+                    })
+                    : { isConfirmed: window.confirm('Rechazar el comprobante y cancelar la solicitud?'), value: '' };
+                if (!result.isConfirmed) return;
+
+                const card = rejectOnlineButton.closest('[data-online-request-card]');
+                const token = card?.querySelector('.ledger-online-approve-form [name="_token"]')?.value;
+                const formData = new FormData();
+                formData.append('reason', result.value || '');
+                if (token) formData.append('_token', token);
+
+                showLoadingAlert('Cancelando solicitud', 'Estamos registrando la decision y liberando el cupo de la categoria.');
+                try {
+                    const response = await fetch(rejectOnlineButton.dataset.url, {
+                        method: 'POST', body: formData,
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    });
+                    const payload = await safeJsonResponse(response);
+                    if (!response.ok) throw new Error(payload.message || firstValidationMessage(payload) || 'No se pudo cancelar la solicitud.');
+                    await refreshLedgerFromServer(payload.message || 'Solicitud cancelada.', false);
+                } catch (error) {
+                    closeLoadingAlert();
+                    await notifyError(error.message || 'No se pudo cancelar la solicitud.');
+                }
+                return;
+            }
+
             const methodButton = event.target.closest('[data-payment-method-choice]');
             const fillBalanceButton = event.target.closest('[data-payment-fill-balance]');
             const clearPaymentButton = event.target.closest('[data-payment-clear]');
@@ -1443,8 +1606,25 @@
             ledgerRows = Array.from(document.querySelectorAll('[data-ledger-row]'));
 
             ledgerSearchInput?.addEventListener('input', filterLedgerRows);
+            document.querySelectorAll('[data-ledger-filter]').forEach((button) => {
+                button.setAttribute('aria-pressed', String(button.dataset.ledgerFilter === activeLedgerFilter));
+                button.classList.toggle('is-active', button.dataset.ledgerFilter === activeLedgerFilter);
+                button.addEventListener('click', () => {
+                    activeLedgerFilter = button.dataset.ledgerFilter || 'all';
+                    document.querySelectorAll('[data-ledger-filter]').forEach((item) => {
+                        const isActive = item.dataset.ledgerFilter === activeLedgerFilter;
+                        item.setAttribute('aria-pressed', String(isActive));
+                        item.classList.toggle('is-active', isActive);
+                    });
+                    filterLedgerRows();
+                    if (activeLedgerFilter !== 'all') {
+                        document.querySelector('.ledger-paper')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                });
+            });
             ledgerClearSearch?.addEventListener('click', () => {
                 ledgerSearchInput.value = '';
+                activeLedgerFilter = 'all';
                 filterLedgerRows();
                 ledgerSearchInput.focus();
             });
@@ -1452,7 +1632,28 @@
 
         function filterLedgerRows() {
             const term = ledgerSearchInput?.value.trim().toLowerCase() || '';
-            ledgerRows.forEach((row) => row.classList.toggle('d-none', term !== '' && !row.dataset.search.includes(term)));
+            let visibleRows = 0;
+            ledgerRows.forEach((row) => {
+                const matchesText = term === '' || row.dataset.search.includes(term);
+                const matchesStatus = activeLedgerFilter === 'all'
+                    || (activeLedgerFilter === 'pending'
+                        ? row.dataset.reservationState === 'pending'
+                        : row.dataset.ledgerStatus === activeLedgerFilter);
+                row.classList.toggle('d-none', !matchesText || !matchesStatus);
+                if (matchesText && matchesStatus) visibleRows += 1;
+            });
+            document.getElementById('ledger-filter-empty')?.classList.toggle('d-none', visibleRows > 0);
+        }
+
+        function switchFromReservationsModal(action) {
+            const modalElement = document.getElementById('ledgerReservationsModal');
+            if (!modalElement?.classList.contains('show')) {
+                action();
+                return;
+            }
+
+            modalElement.addEventListener('hidden.bs.modal', action, { once: true });
+            reservationsModal.hide();
         }
 
         async function openNewReservationModal(room) {
@@ -2058,6 +2259,15 @@
             activeReservationsRoom = room;
             activeCalendarMonth = initialCalendarMonth(room);
 
+            const checkinButton = document.querySelector('[data-room-modal-action="check-in"]');
+            const checkoutButton = document.querySelector('[data-room-modal-action="check-out"]');
+            const checkinReservation = room.reservations.find((reservation) => reservation.can_checkin);
+            const checkoutReservation = room.reservations.find((reservation) => reservation.can_checkout);
+            checkinButton.classList.toggle('d-none', !checkinReservation);
+            checkoutButton.classList.toggle('d-none', !checkoutReservation);
+            checkinButton.dataset.reservationId = checkinReservation?.id || '';
+            checkoutButton.dataset.reservationId = checkoutReservation?.id || '';
+
             if (!room.reservations.length) {
                 body.innerHTML = `<div class="ledger-modal-empty">Esta habitacion no tiene reservas activas o futuras.</div>`;
             } else {
@@ -2194,7 +2404,7 @@
                 .filter((reservation) => reservation.startDate && reservation.endDate);
 
             if (!reservations.length) {
-                return '';
+                return `<div class="ledger-modal-empty">Todavia no hay reservas en esta habitacion. Si el cliente quiere hospedarse, usa el boton "Hacer reserva".</div>`;
             }
 
             const firstDate = new Date(Math.min(...reservations.map((reservation) => reservation.startDate.getTime())));
@@ -3859,6 +4069,7 @@
                 const html = await response.text();
                 const documentFragment = new DOMParser().parseFromString(html, 'text/html');
                 replaceLedgerSection(documentFragment, '.ledger-summary');
+                replaceLedgerSection(documentFragment, '.ledger-online-queue', true);
                 replaceLedgerSection(documentFragment, '.ledger-cancellation-requests', true);
                 replaceLedgerSection(documentFragment, '.ledger-stay-alerts', true);
                 replaceLedgerSection(documentFragment, '.ledger-search-panel');

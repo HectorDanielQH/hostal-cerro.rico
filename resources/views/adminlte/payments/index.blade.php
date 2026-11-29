@@ -769,6 +769,10 @@
                                 </button>`;
                             }
 
+                            if (row.requires_front_desk_assignment) {
+                                actions += '<span class="badge text-bg-primary align-self-center" title="Asigna una habitacion y revisa el comprobante desde Libro de recepcion">Atender en recepcion</span>';
+                            }
+
                             if (row.can_reject) {
                                 actions += `<button type="button" class="btn btn-outline-danger payment-reject-btn" data-url="${row.reject_url}" data-code="${row.code}" data-action="rechazar">
                                     <i class="bi bi-x-circle"></i>
@@ -821,7 +825,7 @@
 
             createForm.addEventListener('submit', async (event) => {
                 event.preventDefault();
-                await submitPaymentForm();
+                await runSaveWithLoader(createForm, event.submitter, 'Guardando pago...', submitPaymentForm);
             });
 
             document.addEventListener('click', async (event) => {
@@ -1230,6 +1234,30 @@
                     timer: 1800,
                     showConfirmButton: false,
                 });
+            }
+
+            async function runSaveWithLoader(form, submitter, label, action) {
+                if (form.dataset.saving === 'true') return;
+                const button = submitter || form.querySelector('button[type="submit"]');
+                const originalHtml = button?.innerHTML;
+                const wasDisabled = button?.disabled ?? false;
+                form.dataset.saving = 'true';
+                form.setAttribute('aria-busy', 'true');
+                if (button) {
+                    button.disabled = true;
+                    button.innerHTML = `<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>${label}`;
+                }
+
+                try {
+                    return await action();
+                } finally {
+                    delete form.dataset.saving;
+                    form.removeAttribute('aria-busy');
+                    if (button) {
+                        button.disabled = wasDisabled;
+                        button.innerHTML = originalHtml;
+                    }
+                }
             }
 
             async function processPaymentAction(url, text) {

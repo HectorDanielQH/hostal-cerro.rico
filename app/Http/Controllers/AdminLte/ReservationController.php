@@ -19,6 +19,7 @@ use App\Services\Mail\ReservationMailService;
 use App\Services\Notifications\ReservationNotificationService;
 use App\Services\HotelOperations\ReservationLedgerService;
 use App\Services\Reservations\ReservationExpirationService;
+use App\Services\Reservations\RoomTypeAvailabilityService;
 use App\Support\DatabaseDialect;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -258,11 +259,17 @@ class ReservationController extends Controller
             ->addColumn('expired_at_formatted', fn (Reservation $reservation): string => optional($reservation->expired_at)?->format('d/m/Y H:i') ?? '-')
             ->addColumn('can_update', fn (Reservation $reservation): bool => auth()->user()->can('update', $reservation)
                 && (! in_array($reservation->status, [Reservation::STATUS_CHECKED_OUT, Reservation::STATUS_CANCELLED, Reservation::STATUS_EXPIRED], true) || auth()->user()->hasRole('admin')))
-            ->addColumn('can_cancel', fn (Reservation $reservation): bool => auth()->user()->can('cancel', $reservation) && $reservation->canBeCancelled())
-            ->addColumn('can_confirm', fn (Reservation $reservation): bool => auth()->user()->can('confirm', $reservation)
+            ->addColumn('can_cancel', fn (Reservation $reservation): bool => ! ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING)
+                && auth()->user()->can('cancel', $reservation) && $reservation->canBeCancelled())
+            ->addColumn('requires_front_desk_assignment', fn (Reservation $reservation): bool => $reservation->source === 'website'
+                && $reservation->room_id === null
+                && $reservation->status === Reservation::STATUS_PENDING)
+            ->addColumn('can_confirm', fn (Reservation $reservation): bool => ! ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING)
+                && auth()->user()->can('confirm', $reservation)
                 && $reservation->canBeConfirmed()
                 && $reservation->hasRequiredDeposit())
-            ->addColumn('can_confirm_blocked', fn (Reservation $reservation): bool => auth()->user()->can('confirm', $reservation)
+            ->addColumn('can_confirm_blocked', fn (Reservation $reservation): bool => ! ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING)
+                && auth()->user()->can('confirm', $reservation)
                 && $reservation->canBeConfirmed()
                 && ! $reservation->hasRequiredDeposit())
             ->addColumn('confirm_blocked_message', fn (Reservation $reservation): string => sprintf(
@@ -409,7 +416,20 @@ class ReservationController extends Controller
         $reservationConfirmedByPayment = false;
 
         $reservation = DB::transaction(function () use ($validated, &$reservationConfirmedByPayment): Reservation {
-            $room = Room::query()->with('roomType')->findOrFail($validated['room_id']);
+            $roomTypeId = Room::query()->whereKey($validated['room_id'])->value('room_type_id');
+            $roomType = RoomType::query()->whereKey($roomTypeId)->lockForUpdate()->firstOrFail();
+            $room = Room::query()->with('roomType')->lockForUpdate()->findOrFail($validated['room_id']);
+            $checkIn = Carbon::parse($validated['check_in']);
+            $checkOut = Carbon::parse($validated['check_out']);
+            $availability = app(RoomTypeAvailabilityService::class);
+
+            if (
+                $availability->availableCount($roomType, $checkIn, $checkOut) < 1
+                || ! $availability->availableRoomsQuery($roomType, $checkIn, $checkOut)->whereKey($room->id)->exists()
+            ) {
+                abort(422, 'La categoria ya no tiene cupo en esas fechas. Actualiza la disponibilidad antes de guardar.');
+            }
+
             $promotion = ! empty($validated['promotion_id'])
                 ? Promotion::query()->find($validated['promotion_id'])
                 : null;
@@ -491,6 +511,7 @@ class ReservationController extends Controller
         $reservationConfirmedByPayment = false;
 
         DB::transaction(function () use ($validated, $reservation, &$paymentRegisteredWhileEditing, &$reservationConfirmedByPayment): void {
+            $reservation = Reservation::query()->lockForUpdate()->findOrFail($reservation->id);
             if (
                 in_array($reservation->status, [Reservation::STATUS_CHECKED_OUT, Reservation::STATUS_CANCELLED, Reservation::STATUS_EXPIRED], true)
                 && ! auth()->user()->hasRole('admin')
@@ -498,7 +519,22 @@ class ReservationController extends Controller
                 abort(422, 'No se puede editar una reserva finalizada, cancelada o expirada.');
             }
 
-            $room = Room::query()->with('roomType')->findOrFail($validated['room_id']);
+            $roomTypeId = Room::query()->whereKey($validated['room_id'])->value('room_type_id');
+            $roomType = RoomType::query()->whereKey($roomTypeId)->lockForUpdate()->firstOrFail();
+            $room = Room::query()->with('roomType')->lockForUpdate()->findOrFail($validated['room_id']);
+            $checkIn = Carbon::parse($validated['check_in']);
+            $checkOut = Carbon::parse($validated['check_out']);
+            $availability = app(RoomTypeAvailabilityService::class);
+            $preservingOccupiedRoom = $reservation->status === Reservation::STATUS_CHECKED_IN
+                && (int) $reservation->room_id === (int) $room->id
+                && $room->status === 'occupied';
+
+            if (! $preservingOccupiedRoom && (
+                $availability->availableCount($roomType, $checkIn, $checkOut, $reservation->id) < 1
+                || ! $availability->availableRoomsQuery($roomType, $checkIn, $checkOut, $reservation->id)->whereKey($room->id)->exists()
+            )) {
+                abort(422, 'La categoria ya no tiene cupo en esas fechas. Actualiza la disponibilidad antes de guardar.');
+            }
             $newPromotion = ! empty($validated['promotion_id'])
                 ? Promotion::query()->find($validated['promotion_id'])
                 : null;
@@ -602,6 +638,12 @@ class ReservationController extends Controller
     {
         $this->authorize('cancel', $reservation);
 
+        if ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING) {
+            return response()->json([
+                'message' => 'Rechaza el comprobante y cancela la solicitud desde Libro de recepcion para liberar el cupo correctamente.',
+            ], 422);
+        }
+
         $validated = $request->validate([
             'cancellation_reason' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -634,6 +676,12 @@ class ReservationController extends Controller
     public function confirm(Reservation $reservation): JsonResponse
     {
         $this->authorize('confirm', $reservation);
+
+        if ($reservation->source === 'website' && $reservation->room_id === null) {
+            return response()->json([
+                'message' => 'Asigna primero una habitacion desde Libro de recepcion; ahi tambien podras revisar el comprobante.',
+            ], 422);
+        }
 
         if (! $reservation->canBeConfirmed()) {
             return response()->json([
@@ -780,18 +828,15 @@ class ReservationController extends Controller
         $checkOut = Carbon::parse($request->input('check_out'));
         $guests = (int) $request->input('adults', 0) + (int) $request->input('children', 0);
 
-        $rooms = Room::query()
-            ->with('roomType')
-            ->where('is_active', true)
-            ->where('status', 'available')
-            ->whereHas('roomType', fn ($query) => $query->where('max_guests', '>=', $guests))
-            ->whereDoesntHave('reservations', function ($query) use ($checkIn, $checkOut): void {
-                $query->whereIn('status', Reservation::ACTIVE_STATUSES)
-                    ->where('check_in', '<', $checkOut->toDateString())
-                    ->where('check_out', '>', $checkIn->toDateString());
-            })
-            ->orderBy('number')
-            ->get()
+        $availability = app(RoomTypeAvailabilityService::class);
+        $eligibleTypes = RoomType::query()
+            ->where('max_guests', '>=', $guests)
+            ->get();
+        $rooms = $eligibleTypes
+            ->flatMap(fn (RoomType $roomType) => $availability->availableCount($roomType, $checkIn, $checkOut) > 0
+                ? $availability->availableRoomsQuery($roomType, $checkIn, $checkOut)->with('roomType')->get()
+                : collect())
+            ->sortBy('number')
             ->map(function (Room $room): array {
                 return [
                     'id' => $room->id,
@@ -1217,13 +1262,19 @@ class ReservationController extends Controller
                     'rejection_reason' => $payment->rejection_reason,
                     'receipt_url' => $payment->receipt_image ? route('adminlte.payments.receipt', $payment) : null,
                     'will_confirm_reservation' => $willConfirmReservation,
+                    'requires_front_desk_assignment' => $reservation->source === 'website'
+                        && $reservation->room_id === null
+                        && $reservation->status === Reservation::STATUS_PENDING,
                     'can_update' => auth()->user()->can('update', $payment),
-                    'can_confirm' => ($canConfirmIncome || ! $this->requiresOpenCashRegisterForPayment($payment))
+                    'can_confirm' => ! ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING)
+                        && ($canConfirmIncome || ! $this->requiresOpenCashRegisterForPayment($payment))
                         && auth()->user()->can('confirm', $payment)
                         && $payment->canBeConfirmed(),
                     'requires_open_cash_register_to_confirm' => $this->requiresOpenCashRegisterForPayment($payment),
-                    'can_reject' => auth()->user()->can('reject', $payment) && $payment->canBeRejected(),
-                    'can_cancel' => auth()->user()->can('cancel', $payment) && $payment->canBeCancelled(),
+                    'can_reject' => ! ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING)
+                        && auth()->user()->can('reject', $payment) && $payment->canBeRejected(),
+                    'can_cancel' => ! ($reservation->source === 'website' && $reservation->room_id === null && $reservation->status === Reservation::STATUS_PENDING)
+                        && auth()->user()->can('cancel', $payment) && $payment->canBeCancelled(),
                     'can_refund' => auth()->user()->can('refund', $payment) && $payment->canBeRefunded(),
                     'update_url' => route('adminlte.payments.update', $payment),
                     'confirm_url' => route('adminlte.payments.confirm', $payment),

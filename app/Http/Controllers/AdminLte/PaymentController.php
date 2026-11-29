@@ -12,10 +12,13 @@ use App\Models\Customer;
 use App\Models\HotelSetting;
 use App\Models\Payment;
 use App\Models\Reservation;
+use App\Models\Room;
+use App\Models\RoomType;
 use App\Services\HotelOperations\ReservationLedgerService;
 use App\Services\Mail\PaymentMailService;
 use App\Services\Mail\ReservationMailService;
 use App\Services\Reservations\ReservationExpirationService;
+use App\Services\Reservations\RoomTypeAvailabilityService;
 use App\Support\DatabaseDialect;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -190,13 +193,17 @@ class PaymentController extends Controller
             ->addColumn('reservation_paid_payment_currency_formatted', fn (Payment $payment): string => $this->formatReservationPaidForPayment($payment))
             ->addColumn('reservation_balance_payment_currency_formatted', fn (Payment $payment): string => $this->formatReservationMoneyForPayment($payment, (float) ($payment->reservation?->balance_amount ?? 0)))
             ->addColumn('can_update', fn (Payment $payment): bool => auth()->user()->can('update', $payment))
-            ->addColumn('can_confirm', fn (Payment $payment): bool => ($canConfirmIncome || ! $this->requiresOpenCashRegisterForPayment($payment))
+            ->addColumn('requires_front_desk_assignment', fn (Payment $payment): bool => $this->isUnassignedWebsiteRequest($payment->reservation))
+            ->addColumn('can_confirm', fn (Payment $payment): bool => ! $this->isUnassignedWebsiteRequest($payment->reservation)
+                && ($canConfirmIncome || ! $this->requiresOpenCashRegisterForPayment($payment))
                 && auth()->user()->can('confirm', $payment)
                 && $payment->canBeConfirmed()
             )
             ->addColumn('requires_open_cash_register_to_confirm', fn (Payment $payment): bool => $this->requiresOpenCashRegisterForPayment($payment))
-            ->addColumn('can_reject', fn (Payment $payment): bool => auth()->user()->can('reject', $payment) && $payment->canBeRejected())
-            ->addColumn('can_cancel', fn (Payment $payment): bool => auth()->user()->can('cancel', $payment) && $payment->canBeCancelled())
+            ->addColumn('can_reject', fn (Payment $payment): bool => ! $this->isUnassignedWebsiteRequest($payment->reservation)
+                && auth()->user()->can('reject', $payment) && $payment->canBeRejected())
+            ->addColumn('can_cancel', fn (Payment $payment): bool => ! $this->isUnassignedWebsiteRequest($payment->reservation)
+                && auth()->user()->can('cancel', $payment) && $payment->canBeCancelled())
             ->addColumn('can_refund', fn (Payment $payment): bool => auth()->user()->can('refund', $payment) && $payment->canBeRefunded())
             ->addColumn('can_view_receipt', fn (Payment $payment): bool => $payment->receipt_image !== null && auth()->user()->can('view', $payment))
             ->addColumn('update_url', fn (Payment $payment): string => route('adminlte.payments.update', $payment))
@@ -267,6 +274,11 @@ class PaymentController extends Controller
             $ledger = app(ReservationLedgerService::class);
             $hotelSetting = HotelSetting::current();
             $reservation = Reservation::query()->with('customer')->findOrFail($validated['reservation_id']);
+
+            if ($this->isUnassignedWebsiteRequest($reservation)) {
+                abort(422, 'Primero revisa la solicitud web y asigna una habitacion desde Libro de recepcion.');
+            }
+
             $currency = $hotelSetting->normalizeCurrency($validated['currency']);
             $ledger->ensurePaymentCurrencyMatchesReservation($reservation, $currency);
             $amountBase = $ledger->paymentAmountForReservationBalance($reservation, (float) $validated['amount'], $currency);
@@ -428,9 +440,116 @@ class PaymentController extends Controller
         ]);
     }
 
+    public function confirmOnlineReservation(Request $request, Payment $payment): JsonResponse
+    {
+        $this->authorize('confirm', $payment);
+        $validated = $request->validate([
+            'room_id' => ['required', 'integer', 'exists:rooms,id'],
+        ]);
+        $reservation = $payment->reservation()->firstOrFail();
+        $this->authorize('confirm', $reservation);
+
+        $reservationConfirmed = DB::transaction(function () use ($payment, $validated): bool {
+            $lockedPayment = Payment::query()->lockForUpdate()->findOrFail($payment->id);
+            $lockedReservation = Reservation::query()->lockForUpdate()->findOrFail($lockedPayment->reservation_id);
+
+            if (
+                $lockedPayment->status !== Payment::STATUS_PENDING
+                || $lockedReservation->source !== 'website'
+                || $lockedReservation->status !== Reservation::STATUS_PENDING
+                || $lockedReservation->room_id !== null
+            ) {
+                abort(422, 'La solicitud ya fue atendida o ya no esta pendiente. Actualiza la pantalla.');
+            }
+
+            $roomType = RoomType::query()->lockForUpdate()->findOrFail($lockedReservation->room_type_id);
+            $room = Room::query()->lockForUpdate()->findOrFail((int) $validated['room_id']);
+
+            if (! app(RoomTypeAvailabilityService::class)->canAssignHeldReservation($lockedReservation, $room)) {
+                abort(422, 'La habitacion elegida ya no esta disponible para esas fechas. Actualiza la solicitud y elige otra.');
+            }
+
+            $lockedReservation->update([
+                'room_id' => $room->id,
+                'updated_by' => auth()->id(),
+            ]);
+
+            if (! $this->confirmPaymentAndSyncReservation($lockedPayment)) {
+                abort(422, 'El comprobante se puede validar, pero el total de pagos confirmados aun no cubre el anticipo minimo. Registra el saldo pendiente antes de aprobar la reserva.');
+            }
+
+            return true;
+        });
+
+        $payment->refresh();
+        $paymentEmailSent = app(PaymentMailService::class)->sendStatusEmail($payment, Payment::STATUS_CONFIRMED);
+        $reservationEmailSent = app(ReservationMailService::class)->sendConfirmedEmail($payment->reservation()->firstOrFail());
+
+        return response()->json([
+            'message' => 'Comprobante aprobado y reserva confirmada. La habitacion quedo asignada correctamente.'
+                .$this->mailWarning($paymentEmailSent, $reservationEmailSent),
+        ]);
+    }
+
+    public function rejectOnlineReservation(Request $request, Payment $payment): JsonResponse
+    {
+        $this->authorize('reject', $payment);
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $reservation = $payment->reservation()->firstOrFail();
+        $this->authorize('cancel', $reservation);
+
+        DB::transaction(function () use ($payment, $validated): void {
+            $lockedPayment = Payment::query()->lockForUpdate()->findOrFail($payment->id);
+            $lockedReservation = Reservation::query()->lockForUpdate()->findOrFail($lockedPayment->reservation_id);
+
+            if (
+                $lockedPayment->status !== Payment::STATUS_PENDING
+                || $lockedReservation->source !== 'website'
+                || $lockedReservation->status !== Reservation::STATUS_PENDING
+                || $lockedReservation->room_id !== null
+            ) {
+                abort(422, 'La solicitud ya fue atendida o ya no esta pendiente. Actualiza la pantalla.');
+            }
+
+            RoomType::query()->whereKey($lockedReservation->room_type_id)->lockForUpdate()->firstOrFail();
+            $reason = trim((string) ($validated['reason'] ?? '')) ?: 'Solicitud web rechazada por recepcion.';
+
+            $lockedPayment->update([
+                'status' => Payment::STATUS_REJECTED,
+                'rejected_at' => now(),
+                'rejected_by' => auth()->id(),
+                'rejection_reason' => $reason,
+            ]);
+
+            $lockedReservation->update([
+                'status' => Reservation::STATUS_CANCELLED,
+                'cancelled_at' => now(),
+                'cancellation_reason' => $reason,
+                'updated_by' => auth()->id(),
+            ]);
+
+            app(ReservationLedgerService::class)->syncReservationAmounts($lockedReservation);
+        });
+
+        $payment->refresh();
+        $emailSent = app(PaymentMailService::class)->sendStatusEmail($payment, Payment::STATUS_REJECTED);
+
+        return response()->json([
+            'message' => 'Comprobante rechazado y solicitud cancelada correctamente.'.$this->mailWarning($emailSent),
+        ]);
+    }
+
     public function reject(UpdatePaymentStatusRequest $request, Payment $payment): JsonResponse
     {
         $this->authorize('reject', $payment);
+
+        if ($this->isUnassignedWebsiteRequest($payment->reservation()->firstOrFail())) {
+            return response()->json([
+                'message' => 'Revisa y cancela esta solicitud desde Libro de recepcion para liberar correctamente el cupo.',
+            ], 422);
+        }
 
         if (! $payment->canBeRejected()) {
             return response()->json([
@@ -461,6 +580,12 @@ class PaymentController extends Controller
     public function cancel(UpdatePaymentStatusRequest $request, Payment $payment): JsonResponse
     {
         $this->authorize('cancel', $payment);
+
+        if ($this->isUnassignedWebsiteRequest($payment->reservation()->firstOrFail())) {
+            return response()->json([
+                'message' => 'Esta solicitud web debe rechazarse desde Libro de recepcion para liberar su cupo.',
+            ], 422);
+        }
 
         if (! $payment->canBeCancelled()) {
             return response()->json([
@@ -580,6 +705,10 @@ class PaymentController extends Controller
 
         $reservation = $payment->reservation()->firstOrFail();
 
+        if ($this->isUnassignedWebsiteRequest($reservation)) {
+            abort(422, 'Asigna una habitacion desde Libro de recepcion antes de aprobar el comprobante.');
+        }
+
         if ($reservation->status === Reservation::STATUS_CANCELLED) {
             abort(422, 'No se puede confirmar un pago de una reserva cancelada.');
         }
@@ -648,6 +777,14 @@ class PaymentController extends Controller
         }
 
         return true;
+    }
+
+    private function isUnassignedWebsiteRequest(?Reservation $reservation): bool
+    {
+        return $reservation !== null
+            && $reservation->source === 'website'
+            && $reservation->room_id === null
+            && $reservation->status === Reservation::STATUS_PENDING;
     }
 
     private function ensureReservationPaymentFloor(Reservation $reservation, Payment $payment, float $replacementAmountBase): void

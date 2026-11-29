@@ -14,6 +14,7 @@ use App\Models\RoomType;
 use App\Services\Mail\ReservationMailService;
 use App\Services\Notifications\ReservationNotificationService;
 use App\Services\Reservations\ReservationExpirationService;
+use App\Services\Reservations\RoomTypeAvailabilityService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -42,22 +43,23 @@ class BookingController extends Controller
             ->get()
             ->map(fn (RoomType $roomType) => $this->appendPublicRoomTypeMeta($roomType));
 
-        $selectedRoom = Room::query()
-            ->where('is_active', true)
-            ->where('status', 'available')
-            ->where('id', (int) $request->query('room_id'))
-            ->first(['id', 'room_type_id']);
-        $selectedRoomTypeId = $selectedRoom?->room_type_id
-            ?: ($roomTypes->contains('id', (int) $request->query('room_type_id'))
-                ? (int) $request->query('room_type_id')
-                : null);
+        $requestedRoomTypeId = (int) $request->query('room_type_id');
+        if ($requestedRoomTypeId < 1 && $request->filled('room_id')) {
+            $requestedRoomTypeId = (int) Room::query()
+                ->where('is_active', true)
+                ->whereKey((int) $request->query('room_id'))
+                ->value('room_type_id');
+        }
+
+        $selectedRoomTypeId = $roomTypes->contains('id', $requestedRoomTypeId)
+            ? $requestedRoomTypeId
+            : null;
 
         return view('public.booking.create', [
             'hotelSetting' => $hotelSetting,
             'paymentMethods' => $this->publicPaymentMethods($hotelSetting),
             'roomTypes' => $roomTypes,
             'selectedRoomTypeId' => old('room_type_id', $selectedRoomTypeId),
-            'selectedRoomId' => old('room_id', $selectedRoom?->id),
             'title' => __('public.meta.booking_title', ['hotel' => $hotelSetting->hotel_name]),
             'metaDescription' => __('public.meta.booking_description', [
                 'hotel' => $hotelSetting->hotel_name,
@@ -97,15 +99,10 @@ class BookingController extends Controller
             ->orderBy('name')
             ->get();
 
+        $availability = app(RoomTypeAvailabilityService::class);
         $availableRoomTypes = $roomTypes
-            ->map(function (RoomType $roomType) use ($checkIn, $checkOut, $adults, $children): ?array {
-                $availableRooms = $this->availableRoomsQuery($roomType, $checkIn, $checkOut)->get();
-                $availableRoomsCount = $availableRooms->count();
-
-                if ($availableRoomsCount < 1) {
-                    return null;
-                }
-
+            ->map(function (RoomType $roomType) use ($checkIn, $checkOut, $adults, $children, $availability): array {
+                $availableRoomsCount = $availability->availableCount($roomType, $checkIn, $checkOut);
                 $quote = $this->calculateQuote($roomType, $checkIn, $checkOut);
                 $promotion = $quote['promotion'];
 
@@ -122,16 +119,12 @@ class BookingController extends Controller
                     'price_bob' => (float) ($roomType->price_bob ?? $roomType->base_price),
                     'price_usd' => (float) ($roomType->price_usd ?? 0),
                     'available_rooms_count' => $availableRoomsCount,
-                    'rooms' => $availableRooms->map(fn (Room $room): array => [
-                        'id' => $room->id,
-                        'number' => $room->number,
-                        'floor' => $room->floor,
-                        'description' => $room->description,
-                        'gallery_images' => collect($room->publicGalleryImages())
-                            ->map(fn (string $image): string => asset('storage/'.$image))
-                            ->values()
-                            ->all(),
-                    ])->values(),
+                    'gallery_images' => collect($roomType->publicGalleryImages())
+                        ->map(fn (string $image): string => asset('storage/'.$image))
+                        ->values()
+                        ->all(),
+                    'description' => $roomType->description,
+                    'amenities' => $roomType->amenities ?? [],
                     'max_guests' => (int) $roomType->max_guests,
                     'capacity_summary' => __('public.booking.capacity_summary', [
                         'adults' => $adults,
@@ -148,26 +141,10 @@ class BookingController extends Controller
                     ] : null,
                 ];
             })
-            ->filter()
-            ->values();
-        $availableRooms = $availableRoomTypes
-            ->flatMap(fn (array $roomType): array => collect($roomType['rooms'])
-                ->map(fn (array $room): array => [
-                    ...$room,
-                    'room_type_id' => $roomType['id'],
-                    'room_type_name' => $roomType['name'],
-                    'deposit_percentage' => $roomType['deposit_percentage'],
-                    'available_rooms_count' => $roomType['available_rooms_count'],
-                    'max_guests' => $roomType['max_guests'],
-                    'capacity_summary' => $roomType['capacity_summary'],
-                    'promotion' => $roomType['promotion'],
-                ])
-                ->all())
             ->values();
 
         return response()->json([
-            'available' => $availableRooms->isNotEmpty(),
-            'rooms' => $availableRooms,
+            'available' => $availableRoomTypes->contains(fn (array $type): bool => $type['available_rooms_count'] > 0),
             'room_types' => $availableRoomTypes,
         ]);
     }
@@ -183,7 +160,6 @@ class BookingController extends Controller
             'adults' => ['required', 'integer', 'min:1', 'max:20'],
             'children' => ['nullable', 'integer', 'min:0', 'max:20'],
             'promotion_id' => ['nullable', 'exists:promotions,id'],
-            'room_id' => ['required', 'exists:rooms,id'],
         ]);
 
         $roomType = RoomType::query()
@@ -201,7 +177,7 @@ class BookingController extends Controller
             ]);
         }
 
-        if (! $this->findAvailableRoom($roomType, $checkIn, $checkOut, $validated['room_id'] ?? null)) {
+        if (app(RoomTypeAvailabilityService::class)->availableCount($roomType, $checkIn, $checkOut) < 1) {
             throw ValidationException::withMessages([
                 'room_type_id' => __('public.messages.no_rooms_selected_range'),
             ]);
@@ -258,13 +234,12 @@ class BookingController extends Controller
             $roomType = RoomType::query()
                 ->where('is_active', true)
                 ->where('show_on_website', true)
+                ->lockForUpdate()
                 ->findOrFail((int) $validated['room_type_id']);
 
             $checkIn = Carbon::parse($validated['check_in']);
             $checkOut = Carbon::parse($validated['check_out']);
-            $room = $this->findAvailableRoom($roomType, $checkIn, $checkOut, $validated['room_id'] ?? null);
-
-            if (! $room) {
+            if (app(RoomTypeAvailabilityService::class)->availableCount($roomType, $checkIn, $checkOut) < 1) {
                 throw ValidationException::withMessages([
                     'room_type_id' => __('public.messages.availability_changed'),
                 ]);
@@ -309,7 +284,7 @@ class BookingController extends Controller
             $reservation = Reservation::create([
                 'code' => $this->generateReservationCode(),
                 'customer_id' => $customer->id,
-                'room_id' => $room->id,
+                'room_id' => null,
                 'room_type_id' => $roomType->id,
                 'promotion_id' => $quote['promotion']?->id,
                 'check_in' => $checkIn->toDateString(),
@@ -622,27 +597,6 @@ class BookingController extends Controller
                 'total' => $this->formatMoney($totalAmount),
             ]),
         ];
-    }
-
-    private function findAvailableRoom(RoomType $roomType, Carbon $checkIn, Carbon $checkOut, int|string|null $roomId = null): ?Room
-    {
-        return $this->availableRoomsQuery($roomType, $checkIn, $checkOut)
-            ->when($roomId, fn ($query) => $query->where('id', (int) $roomId))
-            ->first();
-    }
-
-    private function availableRoomsQuery(RoomType $roomType, Carbon $checkIn, Carbon $checkOut)
-    {
-        return Room::query()
-            ->where('room_type_id', $roomType->id)
-            ->where('is_active', true)
-            ->where('status', 'available')
-            ->whereDoesntHave('reservations', function ($query) use ($checkIn, $checkOut): void {
-                $query->whereIn('status', Reservation::ACTIVE_STATUSES)
-                    ->where('check_in', '<', $checkOut->toDateString())
-                    ->where('check_out', '>', $checkIn->toDateString());
-            })
-            ->orderBy('number');
     }
 
     private function resolveCustomer(array $validated): Customer
