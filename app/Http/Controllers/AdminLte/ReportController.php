@@ -170,7 +170,7 @@ class ReportController extends Controller
 
         return $this->csvDownload(
             'reservas_'.now()->format('Ymd').'.csv',
-            ['Codigo', 'Cliente', 'Habitacion', 'Tipo', 'Entrada', 'Salida', 'Noches', 'Adultos', 'Ninos', 'Estado', 'Origen', 'Total', 'Pagado', 'Saldo', 'Creada'],
+            ['Codigo', 'Cliente', 'Habitacion', 'Tipo', 'Entrada', 'Salida', 'Noches', 'Adultos', 'Ninos', 'Estado', 'Origen', 'Total estadia', 'Pagado', 'Saldo pendiente', 'Creada'],
             $report['rows']->map(fn ($reservation): array => [
                 $reservation->code,
                 $reservation->customer?->full_name,

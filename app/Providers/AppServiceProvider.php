@@ -51,6 +51,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if ($this->app->environment('production') && filled(config('app.url'))) {
+            $applicationUrl = rtrim((string) config('app.url'), '/');
+            URL::forceRootUrl($applicationUrl);
+
+            if (parse_url($applicationUrl, PHP_URL_SCHEME) === 'https') {
+                URL::forceScheme('https');
+            }
+        }
+
         if ((bool) config('app.force_https')) {
             URL::forceScheme('https');
         }

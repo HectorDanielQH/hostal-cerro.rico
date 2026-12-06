@@ -690,6 +690,10 @@
 
                             let actions = '<div class="customer-actions" role="group">';
 
+                            actions += `<a class="btn btn-outline-secondary customer-action-btn" title="Imprimir ficha del huesped" href="${row.print_url}" target="_blank" rel="noopener">
+                                <i class="bi bi-printer"></i>
+                            </a>`;
+
                             if (row.can_update) {
                                 actions += `<button type="button" class="btn btn-outline-primary customer-action-btn customer-edit-btn" title="Editar" data-customer="${encodeURIComponent(JSON.stringify(row))}">
                                     <i class="bi bi-pencil-square"></i>

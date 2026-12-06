@@ -117,7 +117,7 @@
                         <th>Fechas</th>
                         <th>Huespedes</th>
                         <th>Total</th>
-                        <th>Saldo</th>
+                        <th>Saldo pendiente</th>
                         <th>Estado</th>
                         <th>Registro</th>
                         <th class="text-end">Acciones</th>
@@ -2588,7 +2588,7 @@
                         <small>${reservation.payments_count || 0} pago(s) registrados</small>
                     </div>
                     <div>
-                        <span>Saldo / anticipo</span>
+                        <span>Saldo pendiente / anticipo</span>
                         <strong>${escapeHtml(reservation.display_balance_amount_formatted || reservation.balance_amount_formatted || '-')}</strong>
                         <small>${escapeHtml(reservation.display_deposit_summary_label || reservation.deposit_summary_label || '')}</small>
                     </div>
@@ -3250,7 +3250,7 @@
                         <div class="reservation-agenda-money">
                             <div><small>Total</small><strong>${escapeHtml(reservation.total_amount_formatted)}</strong></div>
                             <div><small>Pagado</small><strong>${escapeHtml(reservation.paid_amount_formatted)}</strong></div>
-                            <div><small>Saldo</small><strong>${escapeHtml(reservation.balance_amount_formatted)}</strong></div>
+                            <div><small>Saldo pendiente</small><strong>${escapeHtml(reservation.balance_amount_formatted)}</strong></div>
                             <div><small>Anticipo pendiente</small><strong>${escapeHtml(reservation.deposit_pending_formatted)}</strong></div>
                         </div>
                     </article>

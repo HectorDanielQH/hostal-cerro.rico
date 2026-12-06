@@ -20,7 +20,7 @@
         'balance_amount' => (float) $reservation->balance_amount,
         'status' => $reservation->status,
         'label' => sprintf(
-            '%s - %s - Total %s %s - Saldo %s %s',
+            '%s - %s - Total estadia %s %s - Saldo pendiente %s %s',
             $reservation->code,
             $reservation->customer?->full_name ?? 'Sin cliente',
             $baseCurrency,
@@ -648,7 +648,7 @@
                                 <div class="small text-muted">Anticipo pendiente ${row.reservation_deposit_pending_payment_currency_formatted || row.reservation_deposit_pending_formatted}</div>
                                 <div class="small text-muted">Total ${row.reservation_total_payment_currency_formatted || row.reservation_total_formatted}</div>
                                 <div class="small text-muted">Pagado ${row.reservation_paid_payment_currency_formatted || row.reservation_paid_formatted}</div>
-                                <div class="small text-muted">Saldo ${row.reservation_balance_payment_currency_formatted || row.reservation_balance_formatted}</div>
+                                <div class="small text-muted">Saldo pendiente ${row.reservation_balance_payment_currency_formatted || row.reservation_balance_formatted}</div>
                                 ${autoConfirm}`;
                         }
                     },
@@ -730,6 +730,17 @@
                             }
 
                             let actions = '<div class="btn-group btn-group-sm flex-wrap justify-content-end" role="group">';
+
+                            if (row.reservation_print_url) {
+                                actions += `<a class="btn btn-outline-dark" href="${row.reservation_print_url}" target="_blank" rel="noopener" title="Imprimir detalle de la reserva">
+                                    <i class="bi bi-printer"></i>
+                                </a>`;
+                            }
+                            if (row.reservation_thermal_url) {
+                                actions += `<a class="btn btn-outline-secondary" href="${row.reservation_thermal_url}" target="_blank" rel="noopener" title="Imprimir ticket térmico de 80 mm">
+                                    <i class="bi bi-receipt"></i>
+                                </a>`;
+                            }
 
                             if (row.can_update) {
                                 actions += `<button type="button" class="btn btn-outline-primary payment-edit-btn"
@@ -1020,7 +1031,7 @@
                 const status = reservation.status ? `<span><i class="bi bi-info-circle me-1"></i>${escapeHtml(reservation.status)}</span>` : '';
                 const phone = reservation.customer_phone ? `<span><i class="bi bi-telephone me-1"></i>${escapeHtml(reservation.customer_phone)}</span>` : '';
                 const email = reservation.customer_email ? `<span><i class="bi bi-envelope me-1"></i>${escapeHtml(reservation.customer_email)}</span>` : '';
-                const balance = `<span><i class="bi bi-wallet2 me-1"></i>Saldo ${formatReservationAmount(reservation, 'balance_amount', currencySelect.value || baseCurrency)}</span>`;
+                const balance = `<span><i class="bi bi-wallet2 me-1"></i>Saldo pendiente ${formatReservationAmount(reservation, 'balance_amount', currencySelect.value || baseCurrency)}</span>`;
                 const details = [status, phone, email, balance].filter(Boolean).join('');
 
                 return `
@@ -1102,7 +1113,7 @@
                         <div class="col-md-4"><span class="text-muted d-block small">Estado</span><span class="fw-semibold">${reservation.status}</span></div>
                         <div class="col-md-4"><span class="text-muted d-block small">Total</span><span class="fw-semibold">${formatReservationAmount(reservation, 'total_amount', currencySelect.value || baseCurrency)}</span></div>
                         <div class="col-md-4"><span class="text-muted d-block small">Pagado</span><span class="fw-semibold">${formatReservationAmount(reservation, 'paid_amount', currencySelect.value || baseCurrency)}</span></div>
-                        <div class="col-md-4"><span class="text-muted d-block small">Saldo</span><span class="fw-semibold">${formatReservationAmount(reservation, 'balance_amount', currencySelect.value || baseCurrency)}</span></div>
+                        <div class="col-md-4"><span class="text-muted d-block small">Saldo pendiente</span><span class="fw-semibold">${formatReservationAmount(reservation, 'balance_amount', currencySelect.value || baseCurrency)}</span></div>
                     </div>
                 `;
 
@@ -1149,7 +1160,7 @@
                         <div class="fw-semibold mb-2">Aplicacion al saldo</div>
                         <div class="row g-2">
                             <div class="col-md-4"><span class="text-muted d-block small">Pago ingresado</span><span class="fw-semibold">${currency} ${amount.toFixed(2)}</span></div>
-                            <div class="col-md-4"><span class="text-muted d-block small">Saldo actual</span><span class="fw-semibold">${formatReservationAmount(reservation, 'balance_amount', currency)}</span></div>
+                            <div class="col-md-4"><span class="text-muted d-block small">Saldo pendiente por pagar</span><span class="fw-semibold">${formatReservationAmount(reservation, 'balance_amount', currency)}</span></div>
                             <div class="col-md-4"><span class="text-muted d-block small">Aplicacion automatica</span><span class="fw-semibold">${formatMoney(amount, currency)}</span></div>
                         </div>
                     `;
@@ -1161,7 +1172,7 @@
                     <div class="fw-semibold mb-2">Aplicacion al saldo</div>
                     <div class="row g-2">
                         <div class="col-md-4"><span class="text-muted d-block small">Pago ingresado</span><span class="fw-semibold">${currency} ${amount.toFixed(2)}</span></div>
-                        <div class="col-md-4"><span class="text-muted d-block small">Saldo actual</span><span class="fw-semibold">${formatReservationAmount(reservation, 'balance_amount', currency)}</span></div>
+                        <div class="col-md-4"><span class="text-muted d-block small">Saldo pendiente por pagar</span><span class="fw-semibold">${formatReservationAmount(reservation, 'balance_amount', currency)}</span></div>
                         <div class="col-md-4"><span class="text-muted d-block small">Aplicacion automatica</span><span class="fw-semibold">${formatMoney(amount, currency)}</span></div>
                         <div class="col-md-12"><span class="text-muted d-block small">Nota</span><span class="fw-semibold">El pago se registrara y se mostrara en ${currency}. El saldo interno se mantiene conciliado por el sistema.</span></div>
                     </div>

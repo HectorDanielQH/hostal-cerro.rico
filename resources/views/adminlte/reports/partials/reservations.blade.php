@@ -61,7 +61,7 @@
         <div class="col-md-3"><div class="small-box text-bg-primary"><div class="inner"><h3>{{ $summary['total_reservations'] }}</h3><p>Reservas</p></div></div></div>
         <div class="col-md-3"><div class="small-box text-bg-warning"><div class="inner"><h3>{{ $summary['pending'] }}</h3><p>Pendientes</p></div></div></div>
         <div class="col-md-3"><div class="small-box text-bg-success"><div class="inner"><h3>Bs. {{ number_format($summary['paid_amount'], 2, '.', '') }}</h3><p>Pagado</p></div></div></div>
-        <div class="col-md-3"><div class="small-box text-bg-secondary"><div class="inner"><h3>Bs. {{ number_format($summary['balance_amount'], 2, '.', '') }}</h3><p>Saldo</p></div></div></div>
+        <div class="col-md-3"><div class="small-box text-bg-secondary"><div class="inner"><h3>Bs. {{ number_format($summary['balance_amount'], 2, '.', '') }}</h3><p>Saldo pendiente</p></div></div></div>
         <div class="col-md-3"><div class="small-box text-bg-dark"><div class="inner"><h3>{{ $summary['expired'] ?? 0 }}</h3><p>Expiradas</p></div></div></div>
     </div>
 
@@ -69,7 +69,7 @@
         <table class="table table-striped table-bordered align-middle">
             <thead>
                 <tr>
-                    <th>Codigo</th><th>Cliente</th><th>Habitacion</th><th>Tipo</th><th>Entrada</th><th>Salida</th><th>Noches</th><th>Adultos</th><th>Ninos</th><th>Estado</th><th>Origen</th><th>Total</th><th>Pagado</th><th>Saldo</th><th>Creada</th>
+                    <th>Codigo</th><th>Cliente</th><th>Habitacion</th><th>Tipo</th><th>Entrada</th><th>Salida</th><th>Noches</th><th>Adultos</th><th>Ninos</th><th>Estado</th><th>Origen</th><th>Total estadia</th><th>Pagado</th><th>Saldo pendiente</th><th>Creada</th>
                 </tr>
             </thead>
             <tbody>

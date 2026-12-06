@@ -18,7 +18,7 @@ class StoreCustomerRequest extends FormRequest
             'document_type' => ['nullable', 'in:ci,passport,nit,other'],
             'document_number' => ['nullable', 'string', 'max:100'],
             'nationality' => ['nullable', 'string', 'max:100'],
-            'birth_date' => ['nullable', 'date', 'before:today'],
+            'birth_date' => ['nullable', 'date', 'before_or_equal:today'],
             'phone' => ['nullable', 'string', 'max:50'],
             'whatsapp' => ['nullable', 'string', 'max:50'],
             'email' => ['nullable', 'email', 'max:255'],

@@ -17,12 +17,15 @@ use App\Models\RoomType;
 use App\Services\HotelOperations\ReservationLedgerService;
 use App\Services\Mail\PaymentMailService;
 use App\Services\Mail\ReservationMailService;
+use App\Services\Printing\WifiQrCodeService;
 use App\Services\Reservations\ReservationExpirationService;
 use App\Services\Reservations\RoomTypeAvailabilityService;
 use App\Support\DatabaseDialect;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -139,6 +142,12 @@ class PaymentController extends Controller
 
         return DataTables::eloquent($query)
             ->addColumn('reservation_code', fn (Payment $payment): string => $payment->reservation?->code ?? '-')
+            ->addColumn('reservation_print_url', fn (Payment $payment): ?string => $payment->reservation
+                ? route('adminlte.reservations.print', $payment->reservation)
+                : null)
+            ->addColumn('reservation_thermal_url', fn (Payment $payment): ?string => $payment->reservation
+                ? route('adminlte.reservations.print', ['reservation' => $payment->reservation, 'format' => 'thermal'])
+                : null)
             ->addColumn('reservation_status', fn (Payment $payment): string => $payment->reservation?->status ?? '-')
             ->addColumn('reservation_status_label', fn (Payment $payment): string => self::RESERVATION_STATUSES[$payment->reservation?->status] ?? ucfirst((string) $payment->reservation?->status))
             ->addColumn('reservation_source_label', fn (Payment $payment): string => $this->reservationSourceLabel($payment->reservation?->source))
@@ -658,6 +667,80 @@ class PaymentController extends Controller
         }
 
         return redirect(asset('storage/'.$payment->receipt_image));
+    }
+
+    public function printReservation(Request $request, Reservation $reservation): Response
+    {
+        $user = auth()->user();
+        $canViewAll = $user->can('reservas.ver') || $user->can('pagos.ver');
+        $canViewOwn = $user->can('reservas.ver_propias') || $user->can('pagos.ver_propios');
+
+        abort_unless(
+            $canViewAll || ($canViewOwn && $reservation->customer?->user_id === $user->id),
+            403
+        );
+
+        $reservation->load([
+            'customer',
+            'room.roomType',
+            'roomType',
+            'promotion',
+            'guests',
+            'payments' => fn ($query) => $query->orderBy('payment_date')->orderBy('id'),
+        ]);
+
+        $ledger = app(ReservationLedgerService::class);
+        $currency = $ledger->displayCurrency($reservation);
+        $total = (float) $ledger->amountFromBaseForDisplay($reservation, (float) $reservation->total_amount, $currency);
+        $paid = (float) $ledger->amountFromBaseForDisplay($reservation, (float) $reservation->paid_amount, $currency);
+        $hotel = HotelSetting::current();
+        $logoDataUri = null;
+
+        if ($hotel->logo && Storage::disk('public')->exists($hotel->logo)) {
+            $mimeType = Storage::disk('public')->mimeType($hotel->logo);
+
+            if (in_array($mimeType, ['image/png', 'image/jpeg', 'image/gif'], true)) {
+                $logoDataUri = 'data:'.$mimeType.';base64,'.base64_encode(Storage::disk('public')->get($hotel->logo));
+            }
+        }
+
+        $viewData = [
+            'reservation' => $reservation,
+            'hotel' => $hotel,
+            'logoDataUri' => $logoDataUri,
+            'currency' => $currency,
+            'total' => $total,
+            'paid' => $paid,
+            'balance' => max(0, $total - $paid),
+            'paymentMethods' => self::PAYMENT_METHODS,
+            'paymentStatuses' => [
+                Payment::STATUS_PENDING => 'Pendiente de verificacion',
+                Payment::STATUS_CONFIRMED => 'Confirmado',
+                Payment::STATUS_REJECTED => 'Rechazado',
+                Payment::STATUS_CANCELLED => 'Anulado',
+                Payment::STATUS_REFUNDED => 'Devuelto',
+            ],
+            'reservationStatuses' => self::RESERVATION_STATUSES,
+        ];
+
+        if ($request->query('format') === 'thermal') {
+            $wifi = config('hotel_wifi');
+            $viewData['wifi'] = $wifi;
+            $qrSvg = app(WifiQrCodeService::class)->svg($wifi);
+            $viewData['wifiQrDataUri'] = 'data:image/svg+xml;base64,'.base64_encode($qrSvg);
+
+            $height = 700 + ($reservation->guests->count() * 30) + ($reservation->payments->count() * 26);
+
+            return Pdf::loadView('adminlte.reservations.thermal', $viewData)
+                ->setPaper([0, 0, 226.77, $height])
+                ->setOption(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans'])
+                ->stream('ticket-'.$reservation->code.'.pdf');
+        }
+
+        return Pdf::loadView('adminlte.reservations.pdf', $viewData)
+            ->setPaper('a4')
+            ->setOption(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans'])
+            ->stream('reserva-'.$reservation->code.'.pdf');
     }
 
     private function storeReceiptImage(Request $request, ?string $oldPath = null): ?string

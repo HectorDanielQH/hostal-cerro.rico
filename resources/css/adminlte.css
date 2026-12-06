@@ -9,6 +9,7 @@
 @import 'bootstrap-icons/font/bootstrap-icons.css';
 @import 'overlayscrollbars/overlayscrollbars.css';
 @import 'admin-lte/dist/css/adminlte.css';
+@import './vendor/fullcalendar.css';
 
 /*
  * Theme polish for the custom hotel admin screens.

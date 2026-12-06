@@ -275,6 +275,10 @@ Route::middleware(['web', 'auth'])
                     ->middleware('permission:clientes.ver')
                     ->name('data');
 
+                Route::get('{customer}/print', [CustomerController::class, 'printProfile'])
+                    ->middleware('permission:clientes.ver')
+                    ->name('print');
+
                 Route::post('/', [CustomerController::class, 'store'])
                     ->middleware('permission:clientes.crear')
                     ->name('store');
@@ -338,6 +342,10 @@ Route::middleware(['web', 'auth'])
                 Route::get('available-rooms', [ReservationController::class, 'availableRooms'])
                     ->middleware('permission:reservas.ver')
                     ->name('available-rooms');
+
+                Route::get('{reservation}/print', [PaymentController::class, 'printReservation'])
+                    ->middleware('permission:reservas.ver|reservas.ver_propias|pagos.ver|pagos.ver_propios')
+                    ->name('print');
             });
 
         Route::prefix('payments')
@@ -470,6 +478,14 @@ Route::middleware(['web', 'auth'])
                 Route::put('reservations/{reservation}/guests', [FrontDeskController::class, 'updateReservationGuests'])
                     ->middleware('permission:reservas.editar|clientes.editar')
                     ->name('reservations.guests');
+
+                Route::get('reservations/{reservation}/available-rooms', [FrontDeskController::class, 'availableRoomsForChange'])
+                    ->middleware('permission:reservas.editar')
+                    ->name('reservations.available-rooms');
+
+                Route::post('reservations/{reservation}/change-room', [FrontDeskController::class, 'changeRoom'])
+                    ->middleware('permission:reservas.editar')
+                    ->name('reservations.change-room');
 
                 Route::post('reservations/{reservation}/check-in', [FrontDeskController::class, 'checkIn'])
                     ->middleware('permission:reservas.checkin')

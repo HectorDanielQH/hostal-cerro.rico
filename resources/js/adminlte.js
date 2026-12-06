@@ -8,10 +8,12 @@
 // Bootstrap (provides dropdowns, modals, tooltips, offcanvas, etc.)
 import * as bootstrap from 'bootstrap'
 import $ from 'jquery'
+import { Calendar } from 'fullcalendar'
 
 window.bootstrap = bootstrap
 window.$ = $
 window.jQuery = $
+window.FullCalendar = { Calendar }
 
 // OverlayScrollbars — AdminLTE uses it for the sidebar scroller (optional)
 import { OverlayScrollbars } from 'overlayscrollbars'

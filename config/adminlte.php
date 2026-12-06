@@ -507,11 +507,6 @@ return [
                 'vendor/jsvectormap/maps/world.js',
             ],
         ],
-        'fullcalendar' => [
-            'enabled' => false,
-            'css' => 'vendor/fullcalendar/index.global.min.css',
-            'js' => 'vendor/fullcalendar/index.global.min.js',
-        ],
         'sortablejs' => [
             'enabled' => false,
             'js' => 'vendor/sortablejs/sortablejs.min.js',

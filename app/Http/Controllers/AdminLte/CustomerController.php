@@ -6,8 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\AdminLte\StoreCustomerRequest;
 use App\Http\Requests\AdminLte\UpdateCustomerRequest;
 use App\Models\Customer;
+use App\Models\HotelSetting;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use App\Services\HotelOperations\ReservationLedgerService;
 use Yajra\DataTables\Facades\DataTables;
 
 class CustomerController extends Controller
@@ -56,8 +62,57 @@ class CustomerController extends Controller
             ->addColumn('can_update', fn (Customer $customer): bool => auth()->user()->can('update', $customer))
             ->addColumn('can_delete', fn (Customer $customer): bool => auth()->user()->can('delete', $customer))
             ->addColumn('update_url', fn (Customer $customer): string => route('adminlte.customers.update', $customer))
+            ->addColumn('print_url', fn (Customer $customer): string => route('adminlte.customers.print', $customer))
             ->addColumn('delete_url', fn (Customer $customer): string => route('adminlte.customers.destroy', $customer))
             ->toJson();
+    }
+
+    public function printProfile(Customer $customer, ReservationLedgerService $ledger): Response
+    {
+        $this->authorize('view', $customer);
+        $customer->load([
+            'reservations' => fn ($query) => $query->with([
+                'room.roomType',
+                'roomType',
+                'guests',
+                'payments' => fn ($payments) => $payments->orderBy('payment_date')->orderBy('id'),
+            ])->orderByDesc('check_in'),
+        ]);
+
+        $reservations = $customer->reservations->map(function ($reservation) use ($ledger): array {
+            $currency = $ledger->displayCurrency($reservation);
+            $paid = $ledger->confirmedAmount($reservation);
+
+            return [
+                'reservation' => $reservation,
+                'currency' => $currency,
+                'total' => $ledger->amountFromBaseForDisplay($reservation, (float) $reservation->total_amount, $currency),
+                'paid' => $ledger->amountFromBaseForDisplay($reservation, $paid, $currency),
+                'balance' => $ledger->amountFromBaseForDisplay($reservation, max((float) $reservation->total_amount - $paid, 0), $currency),
+            ];
+        });
+
+        $hotel = HotelSetting::current();
+        $logoDataUri = null;
+
+        if ($hotel->logo && Storage::disk('public')->exists($hotel->logo)) {
+            $mimeType = Storage::disk('public')->mimeType($hotel->logo);
+
+            if (in_array($mimeType, ['image/png', 'image/jpeg', 'image/gif'], true)) {
+                $logoDataUri = 'data:'.$mimeType.';base64,'.base64_encode(Storage::disk('public')->get($hotel->logo));
+            }
+        }
+
+        return Pdf::loadView('adminlte.customers.pdf', [
+            'customer' => $customer,
+            'reservations' => $reservations,
+            'hotel' => $hotel,
+            'logoDataUri' => $logoDataUri,
+            'paymentMethods' => \App\Models\Reservation::PREFERRED_PAYMENT_METHODS,
+        ])
+            ->setPaper('a4')
+            ->setOption(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans'])
+            ->stream('huesped-'.Str::slug($customer->full_name).'.pdf');
     }
 
     public function store(StoreCustomerRequest $request): JsonResponse

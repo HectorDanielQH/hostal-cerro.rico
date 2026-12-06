@@ -172,7 +172,7 @@
                                 <span><i class="bi bi-telephone" aria-hidden="true"></i> {{ $request['customer_phone'] }}</span>
                             @endif
                             @if (($request['balance'] ?? 0) > 0)
-                                <span><i class="bi bi-cash-coin" aria-hidden="true"></i> Saldo {{ $formatMoney($request['balance']) }}</span>
+                                <span><i class="bi bi-cash-coin" aria-hidden="true"></i> Saldo pendiente {{ $formatMoney($request['balance']) }}</span>
                             @endif
                         </div>
                         <div class="ledger-cancellation-card__actions">
@@ -233,7 +233,7 @@
                                 <span><i class="bi bi-telephone" aria-hidden="true"></i> {{ $alert['customer_phone'] }}</span>
                             @endif
                             @if ($alert['balance'] > 0)
-                                <span><i class="bi bi-cash-coin" aria-hidden="true"></i> Saldo {{ $formatMoney($alert['balance']) }}</span>
+                                <span><i class="bi bi-cash-coin" aria-hidden="true"></i> Saldo pendiente {{ $formatMoney($alert['balance']) }}</span>
                             @else
                                 <span><i class="bi bi-check-circle" aria-hidden="true"></i> Sin saldo pendiente</span>
                             @endif
@@ -378,7 +378,7 @@
                                     <span class="ledger-mini ledger-mini--out">Sale hoy</span>
                                 @endif
                                 @if ($row['balance'] !== null && $row['balance'] > 0)
-                                    <span class="ledger-mini ledger-mini--money">Saldo {{ $formatMoney($row['balance']) }}</span>
+                                    <span class="ledger-mini ledger-mini--money">Saldo pendiente {{ $formatMoney($row['balance']) }}</span>
                                 @endif
                                     </div>
                                     <p>{{ $row['notes'] ?: 'Sin observaciones.' }}</p>
@@ -459,6 +459,34 @@
                     <div id="ledger-reservations-body"></div>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="ledgerChangeRoomModal" tabindex="-1" aria-labelledby="ledgerChangeRoomModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content ledger-modal" id="ledger-change-room-form">
+                <div class="modal-header">
+                    <div>
+                        <span class="ledger-modal-kicker">Traslado de huesped</span>
+                        <h5 class="modal-title" id="ledgerChangeRoomModalTitle">Cambiar habitacion</h5>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="ledger-change-room-url">
+                    <label class="form-label fw-bold" for="ledger-change-room-select">Habitacion nueva</label>
+                    <select class="form-select" id="ledger-change-room-select" name="room_id" required>
+                        <option value="">Cargando habitaciones disponibles...</option>
+                    </select>
+                    <label class="form-label fw-bold mt-3" for="ledger-change-room-reason">Motivo del cambio</label>
+                    <textarea class="form-control" id="ledger-change-room-reason" name="reason" rows="3" minlength="3" maxlength="500" required placeholder="Ejemplo: solicitud del huesped o reorganizacion del hostal"></textarea>
+                    <div class="alert alert-info mt-3 mb-0 small">Se validaran las fechas y la capacidad. Los pagos y el total acordado no cambiaran; si corresponde otra tarifa, actualizala por separado.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary" id="ledger-change-room-submit"><i class="bi bi-arrow-left-right me-1"></i> Confirmar traslado</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -561,6 +589,19 @@
                                         <label class="form-label fw-bold" for="ledger-reservation-children">Ninos</label>
                                         <input type="number" class="form-control" id="ledger-reservation-children" name="children" min="0" max="20" value="0">
                                     </div>
+                                </div>
+                                <div class="ledger-guests-panel mt-3">
+                                    <div class="ledger-guests-panel__header">
+                                        <div>
+                                            <span class="ledger-modal-kicker">Datos opcionales</span>
+                                            <strong>Acompanantes de la reserva</strong>
+                                            <small>Agrega el nombre y los datos de cada persona que viene con el cliente.</small>
+                                        </div>
+                                        <button type="button" class="btn btn-outline-primary rounded-pill fw-bold" id="ledger-add-booking-guest-button">
+                                            <i class="bi bi-person-plus me-1" aria-hidden="true"></i> Anadir acompanante
+                                        </button>
+                                    </div>
+                                    <div class="ledger-guests-list" id="ledger-booking-guests-list"></div>
                                 </div>
                             </div>
                             <div class="ledger-booking-block mt-3">
@@ -677,12 +718,28 @@
             <form class="modal-content ledger-modal" id="ledger-quick-customer-form">
                 <div class="modal-header">
                     <div>
-                        <span class="ledger-modal-kicker">Cliente nuevo</span>
-                        <h5 class="modal-title" id="ledgerQuickCustomerModalTitle">Registrar cliente y acompanantes</h5>
+                        <span class="ledger-modal-kicker">Cliente y huespedes</span>
+                        <h5 class="modal-title" id="ledgerQuickCustomerModalTitle">Buscar o registrar cliente</h5>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body ledger-customer-modal-body">
+                    <div class="ledger-booking-block mb-3">
+                        <strong>Buscar un cliente ya registrado</strong>
+                        <small>Busca por nombre, documento, telefono, WhatsApp o correo.</small>
+                        <div class="row g-2 align-items-end mt-1">
+                            <div class="col-md-8">
+                                <label class="form-label fw-bold" for="ledger-quick-existing-customer">Cliente existente</label>
+                                <select class="form-select" id="ledger-quick-existing-customer"></select>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="btn btn-outline-primary fw-bold w-100" id="ledger-use-existing-customer">
+                                    <i class="bi bi-person-check me-1"></i> Usar cliente seleccionado
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 my-3"><hr class="flex-grow-1"><span class="small text-secondary fw-bold">O registra un cliente nuevo</span><hr class="flex-grow-1"></div>
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Nombre completo</label>
@@ -728,7 +785,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-bold">Fecha nacimiento</label>
-                            <input type="date" class="form-control" id="ledger-new-customer-birth-date">
+                            <input type="date" class="form-control" id="ledger-new-customer-birth-date" max="{{ now()->toDateString() }}">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Direccion</label>
@@ -768,7 +825,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-primary fw-bold">Guardar cliente y seleccionar</button>
+                    <button type="submit" class="btn btn-primary fw-bold">Guardar cliente nuevo y seleccionar</button>
                 </div>
             </form>
         </div>
@@ -928,7 +985,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-bold" for="ledger-customer-birth-date">Fecha nacimiento</label>
-                            <input type="date" class="form-control" id="ledger-customer-birth-date" name="birth_date">
+                            <input type="date" class="form-control" id="ledger-customer-birth-date" name="birth_date" max="{{ now()->toDateString() }}">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold" for="ledger-customer-address">Direccion</label>
@@ -1133,6 +1190,7 @@
         const quickCustomerModal = new bootstrap.Modal(document.getElementById('ledgerQuickCustomerModal'));
         const extendStayModal = new bootstrap.Modal(document.getElementById('ledgerExtendStayModal'));
         const editReservationDatesModal = new bootstrap.Modal(document.getElementById('ledgerEditReservationDatesModal'));
+        const changeRoomModal = new bootstrap.Modal(document.getElementById('ledgerChangeRoomModal'));
         let activeReservationsRoom = null;
         let activeCalendarMonth = null;
         let activeBookingRoom = null;
@@ -1141,6 +1199,7 @@
         let bookingQuote = null;
         let pendingReservationGuests = [];
         let quickGuestRowCounter = 0;
+        let bookingGuestRowCounter = 0;
         let activeCustomerReservation = null;
         let activeCustomerSummary = null;
         let countriesCatalog = [];
@@ -1166,6 +1225,13 @@
             const bookingDayButton = event.target.closest('[data-booking-day]');
             const cancellationReviewButton = event.target.closest('.ledger-cancellation-review-btn');
             const cancellationDoneButton = event.target.closest('.ledger-cancellation-done-btn');
+            const changeRoomButton = event.target.closest('[data-change-room-reservation-id]');
+
+            if (changeRoomButton) {
+                const reservation = activeReservationsRoom?.reservations.find((item) => Number(item.id) === Number(changeRoomButton.dataset.changeRoomReservationId));
+                if (reservation) switchFromReservationsModal(() => openChangeRoomModal(reservation));
+                return;
+            }
 
             if (roomModalAction && activeReservationsRoom) {
                 const room = activeReservationsRoom;
@@ -1388,6 +1454,11 @@
             await submitReservationDateEdit(event.currentTarget);
         });
 
+        document.getElementById('ledger-change-room-form')?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            await submitRoomChange(event.currentTarget);
+        });
+
         document.getElementById('ledger-customer-edit-form')?.addEventListener('submit', async (event) => {
             event.preventDefault();
             await submitCustomerEdit(event.currentTarget);
@@ -1528,6 +1599,10 @@
             openQuickCustomerModal();
         });
 
+        document.getElementById('ledger-use-existing-customer')?.addEventListener('click', async () => {
+            await useExistingQuickCustomer();
+        });
+
         document.getElementById('ledger-quick-customer-form')?.addEventListener('submit', async (event) => {
             event.preventDefault();
             await storeQuickCustomer();
@@ -1535,6 +1610,11 @@
 
         document.getElementById('ledger-add-quick-guest-button')?.addEventListener('click', () => {
             addQuickGuestRow();
+        });
+
+        document.getElementById('ledger-add-booking-guest-button')?.addEventListener('click', async () => {
+            await ensureCountriesLoaded();
+            addQuickGuestRow({}, 'ledger-booking-guests-list');
         });
 
         document.getElementById('ledger-new-reservation-form')?.addEventListener('submit', async (event) => {
@@ -1574,7 +1654,10 @@
 
             if (removeQuickGuestButton) {
                 removeQuickGuestButton.closest('[data-quick-guest-row]')?.remove();
-                refreshQuickGuestEmptyState();
+                const listId = removeQuickGuestButton.closest('#ledger-booking-guests-list')
+                    ? 'ledger-booking-guests-list'
+                    : 'ledger-quick-guests-list';
+                refreshQuickGuestEmptyState(listId);
                 notifyToast('Acompanante quitado de la reserva nueva.', 'info');
                 return;
             }
@@ -1683,6 +1766,7 @@
             document.getElementById('ledger-save-reservation-button').disabled = true;
             pendingReservationGuests = [];
             renderQuickGuestRows([]);
+            renderQuickGuestRows([], 'ledger-booking-guests-list');
 
             if (clearRoom) {
                 activeBookingRoom = null;
@@ -1734,9 +1818,69 @@
 
         async function openQuickCustomerModal() {
             document.getElementById('ledger-quick-customer-form')?.reset();
-            renderQuickGuestRows(pendingReservationGuests);
+            renderQuickGuestRows(quickGuestFormRows('ledger-booking-guests-list'));
             await ensureCountriesLoaded();
+            await initializeQuickCustomerSearch();
             quickCustomerModal.show();
+        }
+
+        async function initializeQuickCustomerSearch() {
+            if (!await ensureSelect2Loaded()) return;
+
+            const select = document.getElementById('ledger-quick-existing-customer');
+            if (!select) return;
+
+            const $select = window.jQuery(select);
+            if ($select.hasClass('select2-hidden-accessible')) {
+                $select.select2('destroy');
+            }
+
+            $select.empty().append(new Option('', '', false, false)).select2({
+                width: '100%',
+                placeholder: 'Escribe nombre, CI, telefono o correo',
+                allowClear: true,
+                minimumInputLength: 3,
+                dropdownParent: window.jQuery('#ledgerQuickCustomerModal'),
+                ajax: {
+                    url: customerSearchUrl,
+                    dataType: 'json',
+                    delay: 250,
+                    data: (params) => ({ term: params.term || '', page: params.page || 1 }),
+                    processResults: (data) => data,
+                    cache: true,
+                },
+                language: {
+                    inputTooShort: () => 'Escribe al menos 3 letras o numeros',
+                    noResults: () => 'No se encontraron clientes; puedes registrarlo en este mismo formulario.',
+                    searching: () => 'Buscando cliente...',
+                    errorLoading: () => 'No se pudo buscar clientes',
+                },
+            });
+        }
+
+        async function useExistingQuickCustomer() {
+            const source = document.getElementById('ledger-quick-existing-customer');
+            const selectedOption = source?.selectedOptions?.[0];
+            if (!source?.value || !selectedOption) {
+                await notifyError('Busca y selecciona un cliente existente, o completa el formulario para registrar uno nuevo.');
+                return;
+            }
+
+            const destination = document.getElementById('ledger-reservation-customer-id');
+            let option = Array.from(destination.options).find((item) => item.value === String(source.value));
+            if (!option) {
+                option = new Option(selectedOption.text, source.value, true, true);
+                destination.appendChild(option);
+            } else {
+                option.text = selectedOption.text;
+                option.selected = true;
+            }
+            window.jQuery(destination).val(String(source.value)).trigger('change');
+            pendingReservationGuests = quickGuestFormRows();
+            renderQuickGuestRows(pendingReservationGuests, 'ledger-booking-guests-list');
+            quickCustomerModal.hide();
+            notifyToast('Cliente seleccionado y acompanantes preparados para esta reserva.');
+            updateBookingSummary();
         }
 
         function renderBookingCalendar() {
@@ -2037,12 +2181,20 @@
                     return;
                 }
 
-                const customer = payload.customer;
+                const customer = payload?.customer;
+                if (!customer?.id || !customer?.text) {
+                    await notifyError(payload.message || 'El servidor no devolvio los datos del cliente. Revisa tu sesion y vuelve a intentarlo.');
+                    return;
+                }
                 const select = document.getElementById('ledger-reservation-customer-id');
+                select.querySelectorAll('option').forEach((item) => {
+                    if (item.value === String(customer.id)) item.remove();
+                });
                 const option = new Option(customer.text, customer.id, true, true);
                 select.appendChild(option);
-                window.jQuery(select).trigger('change');
+                window.jQuery(select).val(String(customer.id)).trigger('change');
                 pendingReservationGuests = quickGuestFormRows();
+                renderQuickGuestRows(pendingReservationGuests, 'ledger-booking-guests-list');
                 quickCustomerModal.hide();
                 notifyToast('Cliente registrado, seleccionado y acompanantes preparados.');
                 updateBookingSummary();
@@ -2052,18 +2204,20 @@
             }
         }
 
-        function renderQuickGuestRows(guests) {
-            const list = document.getElementById('ledger-quick-guests-list');
+        function renderQuickGuestRows(guests, listId = 'ledger-quick-guests-list') {
+            const list = document.getElementById(listId);
             if (!list) return;
             list.innerHTML = '';
-            quickGuestRowCounter = 0;
-            guests.forEach((guest) => addQuickGuestRow(guest));
-            refreshQuickGuestEmptyState();
+            if (listId === 'ledger-booking-guests-list') bookingGuestRowCounter = 0;
+            else quickGuestRowCounter = 0;
+            guests.forEach((guest) => addQuickGuestRow(guest, listId));
+            refreshQuickGuestEmptyState(listId);
         }
 
-        function addQuickGuestRow(guest = {}) {
-            const list = document.getElementById('ledger-quick-guests-list');
-            const index = quickGuestRowCounter++;
+        function addQuickGuestRow(guest = {}, listId = 'ledger-quick-guests-list') {
+            const list = document.getElementById(listId);
+            if (!list) return;
+            const index = listId === 'ledger-booking-guests-list' ? bookingGuestRowCounter++ : quickGuestRowCounter++;
             const wrapper = document.createElement('article');
             wrapper.className = 'ledger-guest-card';
             wrapper.dataset.quickGuestRow = String(index);
@@ -2093,7 +2247,7 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">Fecha nacimiento</label>
-                        <input type="date" class="form-control" name="quick_guests[${index}][birth_date]" value="${escapeHtml(guest.birth_date || '')}">
+                        <input type="date" class="form-control" name="quick_guests[${index}][birth_date]" max="${isoDate(new Date())}" value="${escapeHtml(guest.birth_date || '')}">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">Nacionalidad</label>
@@ -2114,11 +2268,12 @@
                 </div>`;
             list.appendChild(wrapper);
             populateCountrySelects();
-            refreshQuickGuestEmptyState();
+            refreshQuickGuestEmptyState(listId);
         }
 
-        function refreshQuickGuestEmptyState() {
-            const list = document.getElementById('ledger-quick-guests-list');
+        function refreshQuickGuestEmptyState(listId = 'ledger-quick-guests-list') {
+            const list = document.getElementById(listId);
+            if (!list) return;
             const hasRows = Boolean(list?.querySelector('[data-quick-guest-row]'));
             let empty = list?.querySelector('[data-quick-guest-empty]');
             if (!hasRows && !empty && list) {
@@ -2133,8 +2288,8 @@
             }
         }
 
-        function quickGuestFormRows() {
-            return Array.from(document.querySelectorAll('#ledger-quick-guests-list [data-quick-guest-row]'))
+        function quickGuestFormRows(listId = 'ledger-quick-guests-list') {
+            return Array.from(document.querySelectorAll(`#${listId} [data-quick-guest-row]`))
                 .map((row) => {
                     const item = {};
                     row.querySelectorAll('[name]').forEach((input) => {
@@ -2146,9 +2301,9 @@
                 .filter((guest) => String(guest.full_name || '').trim() !== '');
         }
 
-        function quickGuestsFormData() {
+        function quickGuestsFormData(guests = pendingReservationGuests) {
             const formData = new FormData();
-            pendingReservationGuests.forEach((guest, index) => {
+            guests.forEach((guest, index) => {
                 Object.entries(guest).forEach(([key, value]) => {
                     formData.append(`guests[${index}][${key}]`, value ?? '');
                 });
@@ -2168,7 +2323,8 @@
                 return;
             }
 
-            showLoadingAlert('Guardando reserva', 'Estamos registrando la reserva y el pago inicial si corresponde.');
+            pendingReservationGuests = quickGuestFormRows('ledger-booking-guests-list');
+            showLoadingAlert('Guardando reserva', 'Estamos registrando la reserva, sus acompanantes y el pago inicial si corresponde.');
             const formData = new FormData(form);
             formData.set('initial_payment_method', document.getElementById('ledger-reservation-payment-method').value);
             formData.set('preferred_payment_method', document.getElementById('ledger-reservation-payment-method').value);
@@ -2197,7 +2353,7 @@
                             'X-CSRF-TOKEN': csrfToken,
                             'Accept': 'application/json',
                         },
-                        body: quickGuestsFormData(),
+                        body: quickGuestsFormData(pendingReservationGuests),
                     });
 
                     if (!guestsResponse.ok) {
@@ -3138,7 +3294,7 @@
                     </div>
                     <div><span>Total</span><strong>${money(total, displayCurrency)}</strong><small>Monto de la reserva</small></div>
                     <div><span>Pagado</span><strong>${money(paid, displayCurrency)}</strong><small>${confirmedPayments.length} confirmado(s)</small></div>
-                    <div><span>Saldo</span><strong>${money(balance, displayCurrency)}</strong><small>${pendingPayments.length} pendiente(s)</small><div class="ledger-payment-progress"><b style="width:${progress}%"></b></div></div>
+                    <div><span>Saldo pendiente</span><strong>${money(balance, displayCurrency)}</strong><small>${pendingPayments.length} pendiente(s)</small><div class="ledger-payment-progress"><b style="width:${progress}%"></b></div></div>
                 </div>
                 ${renderReservationPaymentForm(reservation)}
                 <div class="ledger-payment-history-title">
@@ -3351,7 +3507,7 @@
                         <div class="col-md-3"><small>Hasta</small><strong>${escapeHtml(reservation.check_out || '-')}</strong></div>
                         <div class="col-md-2"><small>Total</small><strong>${money(reservation.total, 'BOB')}</strong></div>
                         <div class="col-md-2"><small>Pagado</small><strong>${money(reservation.paid, 'BOB')}</strong></div>
-                        <div class="col-md-2"><small>Saldo</small><strong>${money(reservation.balance, 'BOB')}</strong></div>
+                        <div class="col-md-2"><small>Saldo pendiente</small><strong>${money(reservation.balance, 'BOB')}</strong></div>
                     </div>
                 </article>`).join('') : '<div class="ledger-modal-empty">Este cliente no tiene reservas relacionadas.</div>'}</div>`;
         }
@@ -3660,7 +3816,7 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">Fecha nacimiento</label>
-                        <input type="date" class="form-control" name="guests[${index}][birth_date]" value="${escapeHtml(guest.birth_date || '')}">
+                        <input type="date" class="form-control" name="guests[${index}][birth_date]" max="${isoDate(new Date())}" value="${escapeHtml(guest.birth_date || '')}">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">Nacionalidad</label>
@@ -3775,7 +3931,7 @@
                     <div><span>Personas</span><strong>${reservation.people}</strong></div>
                     <div><span>Noches</span><strong>${reservation.nights}</strong></div>
                     <div><span>Total</span><strong>${money(reservation.total, 'BOB')}</strong></div>
-                    <div><span>Saldo</span><strong>${money(reservation.balance, 'BOB')}</strong></div>
+                    <div><span>Saldo pendiente</span><strong>${money(reservation.balance, 'BOB')}</strong></div>
                     <div><span>Pagos registrados</span><strong>${payments.length}</strong></div>
                     <div><span>Pagado confirmado</span><strong>Bs. ${totalPaidBob.toFixed(2)}${totalPaidUsd > 0 ? ' / $us ' + totalPaidUsd.toFixed(2) : ''}</strong></div>
                     <div><span>Notas reserva</span><strong>${escapeHtml(reservation.notes || 'Sin notas')}</strong></div>
@@ -3806,6 +3962,16 @@
             const locationLabel = [reservation.city, reservation.country || reservation.nationality].filter(Boolean).join(' - ') || 'Sin ubicacion';
             const contactLabel = [reservation.phone, reservation.whatsapp, reservation.email].filter(Boolean).join(' / ') || 'Sin contacto';
             const pendingPayment = payments.find((payment) => payment.status === 'pending');
+            const reservationGuests = Array.isArray(reservation.guests) ? reservation.guests : [];
+            const reservationGuestsHtml = reservationGuests.length
+                ? `<section class="ledger-detail-payments mt-3"><strong>Acompanantes registrados (${reservationGuests.length})</strong>
+                    ${reservationGuests.map((guest) => {
+                        const identity = [guest.document_type, guest.document_number].filter(Boolean).join(' ');
+                        const details = [identity, guest.relationship, guest.nationality || guest.country].filter(Boolean).join(' · ');
+                        return `<div class="ledger-detail-payment"><strong>${escapeHtml(guest.full_name || 'Sin nombre')}</strong><small>${escapeHtml(details || 'Sin datos adicionales')}</small></div>`;
+                    }).join('')}
+                </section>`
+                : '<div class="ledger-detail-payment mt-3"><strong>Sin acompanantes registrados</strong><small>Si vienen mas personas, edita los datos del huesped y agregalas para tener el registro completo.</small></div>';
             const conflictHtml = reservation.has_conflicts
                 ? `<div class="ledger-conflict-alert">
                     <strong><i class="bi bi-exclamation-triangle me-1"></i> Cuidado: hay choque de fechas en esta habitacion</strong>
@@ -3838,7 +4004,10 @@
                         <span class="ledger-code">${escapeHtml(reservation.code)}</span>
                     </div>
                     <div class="d-flex flex-wrap gap-2 align-items-center justify-content-end">
+                        ${reservation.print_url ? `<a class="btn btn-outline-dark btn-sm rounded-pill fw-bold" href="${reservation.print_url}" target="_blank" rel="noopener"><i class="bi bi-printer me-1"></i> Ficha A4</a>` : ''}
+                        ${reservation.thermal_print_url ? `<a class="btn btn-outline-secondary btn-sm rounded-pill fw-bold" href="${reservation.thermal_print_url}" target="_blank" rel="noopener"><i class="bi bi-receipt me-1"></i> Ticket 80 mm</a>` : ''}
                         ${whatsappLink(reservation) ? `<a class="btn btn-success btn-sm rounded-pill fw-bold" href="${whatsappLink(reservation)}" target="_blank" rel="noopener"><i class="bi bi-whatsapp me-1"></i> Escribir por WhatsApp</a>` : ''}
+                        ${reservation.can_change_room ? `<button type="button" class="btn btn-outline-primary btn-sm rounded-pill fw-bold" data-change-room-reservation-id="${reservation.id}"><i class="bi bi-arrow-left-right me-1"></i> Cambiar habitacion</button>` : ''}
                         <span class="badge text-bg-primary">${escapeHtml(reservation.status_label)}</span>
                     </div>
                 </div>
@@ -3853,12 +4022,13 @@
                     <div><span>Personas</span><strong>${reservation.people}</strong></div>
                     <div><span>Noches</span><strong>${reservation.nights}</strong></div>
                     <div><span>Total</span><strong>${money(reservation.display_total ?? reservation.total, reservation.display_currency || 'BOB')}</strong></div>
-                    <div><span>Saldo</span><strong>${money(reservation.display_balance ?? reservation.balance, reservation.display_currency || 'BOB')}</strong></div>
+                    <div><span>Saldo pendiente</span><strong>${money(reservation.display_balance ?? reservation.balance, reservation.display_currency || 'BOB')}</strong></div>
                     <div><span>Pagos registrados</span><strong>${payments.length}</strong></div>
                     <div><span>Pagado confirmado</span><strong>Bs. ${totalPaidBob.toFixed(2)}${totalPaidUsd > 0 ? ' / $us ' + totalPaidUsd.toFixed(2) : ''}</strong></div>
                     <div><span>Notas reserva</span><strong>${escapeHtml(reservation.notes || 'Sin notas')}</strong></div>
                     <div><span>Notas cliente</span><strong>${escapeHtml(reservation.customer_notes || 'Sin notas')}</strong></div>
                 </div>
+                ${reservationGuestsHtml}
                 <div class="ledger-detail-payments">
                     ${payments.length ? payments.map((payment) => `<div class="ledger-detail-payment">
                         <strong>${escapeHtml(payment.code)} - ${payment.amount_formatted || money(payment.amount, payment.currency)}</strong>
@@ -3880,6 +4050,56 @@
             }
 
             return true;
+        }
+
+        async function openChangeRoomModal(reservation) {
+            const select = document.getElementById('ledger-change-room-select');
+            const form = document.getElementById('ledger-change-room-form');
+            document.getElementById('ledgerChangeRoomModalTitle').textContent = `Reserva ${reservation.code} · Hab. ${activeReservationsRoom?.room_number || '-'}`;
+            document.getElementById('ledger-change-room-url').value = reservation.room_change_url || '';
+            document.getElementById('ledger-change-room-reason').value = '';
+            select.innerHTML = '<option value="">Cargando habitaciones disponibles...</option>';
+            select.disabled = true;
+            form.dataset.availableUrl = reservation.available_rooms_url || '';
+            changeRoomModal.show();
+
+            try {
+                const response = await fetch(form.dataset.availableUrl, { headers: { 'Accept': 'application/json' } });
+                const payload = await safeJsonResponse(response);
+                if (!response.ok) throw new Error(payload.message || 'No se pudieron consultar habitaciones disponibles.');
+                select.innerHTML = payload.rooms?.length
+                    ? '<option value="">Selecciona habitacion...</option>' + payload.rooms.map((room) => `<option value="${room.id}">${escapeHtml(room.label)}</option>`).join('')
+                    : '<option value="">No hay habitaciones libres en estas fechas</option>';
+                select.disabled = !payload.rooms?.length;
+            } catch (error) {
+                select.innerHTML = '<option value="">No se pudo cargar la disponibilidad</option>';
+                await notifyError(error.message || 'No se pudo consultar disponibilidad.');
+            }
+        }
+
+        async function submitRoomChange(form) {
+            const submit = document.getElementById('ledger-change-room-submit');
+            if (!form.reportValidity() || submit.disabled) return;
+            submit.disabled = true;
+            showLoadingAlert('Cambiando habitacion', 'Verificando disponibilidad y actualizando el registro.');
+
+            try {
+                const response = await fetch(document.getElementById('ledger-change-room-url').value, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                    body: new FormData(form),
+                });
+                const payload = await safeJsonResponse(response);
+                if (!response.ok) throw new Error(payload.message || 'No se pudo cambiar la habitacion.');
+                closeLoadingAlert();
+                changeRoomModal.hide();
+                await refreshLedgerFromServer(payload.message, false, { focusRoomId: payload.room_id, reopenReservations: true });
+            } catch (error) {
+                closeLoadingAlert();
+                await notifyError(error.message || 'No se pudo completar el traslado.');
+            } finally {
+                submit.disabled = false;
+            }
         }
 
         function realMovementLabel(reservation) {
@@ -3967,7 +4187,7 @@
                     ${reservation.checked_out_at ? `<div class="col-md-4"><small>Salida real</small><strong>${escapeHtml(reservation.checked_out_at)}${reservation.is_early_checkout ? ' - salio antes' : ''}</strong></div>` : ''}
                     <div class="col-md-2"><small>Personas</small><strong>${reservation.people}</strong></div>
                     <div class="col-md-2"><small>Noches</small><strong>${reservation.nights}</strong></div>
-                    <div class="col-md-2"><small>Saldo</small><strong>${money(reservation.balance, 'BOB')}</strong></div>
+                    <div class="col-md-2"><small>Saldo pendiente</small><strong>${money(reservation.balance, 'BOB')}</strong></div>
                 </div>
                 ${reservation.notes ? `<p class="mb-0 mt-2 text-secondary">${escapeHtml(reservation.notes)}</p>` : ''}
             </article>`;
@@ -3990,7 +4210,7 @@
                     <div class="col-md-3"><small>Salida</small><strong>${reservation.check_out || '-'}</strong></div>
                     <div class="col-md-2"><small>Personas</small><strong>${reservation.people}</strong></div>
                     <div class="col-md-2"><small>Noches</small><strong>${reservation.nights}</strong></div>
-                    <div class="col-md-2"><small>Saldo</small><strong>${money(reservation.display_balance ?? reservation.balance, reservation.display_currency || 'BOB')}</strong></div>
+                    <div class="col-md-2"><small>Saldo pendiente</small><strong>${money(reservation.display_balance ?? reservation.balance, reservation.display_currency || 'BOB')}</strong></div>
                 </div>
                 ${reservation.notes ? `<p class="mb-0 mt-2 text-secondary">${escapeHtml(reservation.notes)}</p>` : ''}
                 <div class="d-flex flex-wrap gap-2 mt-3">
@@ -4234,7 +4454,9 @@
         function firstValidationMessage(payload) {
             const errors = payload?.errors || {};
             const firstKey = Object.keys(errors)[0];
-            return firstKey && Array.isArray(errors[firstKey]) ? errors[firstKey][0] : null;
+            if (!firstKey) return null;
+            const firstError = errors[firstKey];
+            return Array.isArray(firstError) ? firstError[0] : (typeof firstError === 'string' ? firstError : null);
         }
 
         function createLedgerBootstrapFallback() {

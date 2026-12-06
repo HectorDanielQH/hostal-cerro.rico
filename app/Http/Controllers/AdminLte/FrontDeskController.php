@@ -11,6 +11,7 @@ use App\Models\HotelSetting;
 use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\Room;
+use App\Models\RoomType;
 use App\Services\Reception\DailyLedgerService;
 use App\Services\HotelOperations\ReservationLedgerService;
 use App\Services\Reservations\RoomTypeAvailabilityService;
@@ -78,7 +79,6 @@ class FrontDeskController extends Controller
     public function reservationsCalendar(): View
     {
         abort_unless(auth()->user()->hasAnyRole(['admin', 'receptionist']), 403);
-        app(\ColorlibHQ\AdminLte\Plugins\PluginManager::class)->enable('fullcalendar');
 
         return view('adminlte.front-desk.reservations-calendar', [
             'rooms' => Room::query()
@@ -386,7 +386,7 @@ class FrontDeskController extends Controller
             'guests.*.document_number' => ['nullable', 'string', 'max:100'],
             'guests.*.nationality' => ['nullable', 'string', 'max:100'],
             'guests.*.country' => ['nullable', 'string', 'max:100'],
-            'guests.*.birth_date' => ['nullable', 'date', 'before:today'],
+            'guests.*.birth_date' => ['nullable', 'date', 'before_or_equal:today'],
             'guests.*.relationship' => ['nullable', 'string', 'max:100'],
             'guests.*.notes' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -413,6 +413,126 @@ class FrontDeskController extends Controller
         return response()->json([
             'message' => 'Acompanantes actualizados correctamente.',
         ]);
+    }
+
+    public function availableRoomsForChange(Reservation $reservation): JsonResponse
+    {
+        abort_unless(auth()->user()->can('reservas.editar'), 403);
+        abort_unless(in_array($reservation->status, [Reservation::STATUS_CONFIRMED, Reservation::STATUS_CHECKED_IN], true), 422, 'Solo se puede cambiar la habitacion de una reserva confirmada o con entrada registrada.');
+
+        $availability = app(RoomTypeAvailabilityService::class);
+        $checkIn = Carbon::parse($reservation->check_in);
+        $checkOut = Carbon::parse($reservation->check_out);
+        $guestCount = (int) $reservation->adults + (int) $reservation->children;
+        $rooms = RoomType::query()
+            ->where('max_guests', '>=', $guestCount)
+            ->get()
+            ->flatMap(function (RoomType $roomType) use ($availability, $checkIn, $checkOut, $reservation): array {
+                if ($availability->availableCount($roomType, $checkIn, $checkOut, $reservation->id) < 1) {
+                    return [];
+                }
+
+                return $availability->availableRoomsQuery($roomType, $checkIn, $checkOut, $reservation->id)
+                    ->where('rooms.id', '<>', (int) ($reservation->room_id ?? 0))
+                    ->get()
+                    ->map(fn (Room $room): array => [
+                        'id' => $room->id,
+                        'number' => $room->number,
+                        'room_type' => $roomType->name,
+                        'label' => 'Habitacion '.$room->number.' - '.$roomType->name,
+                    ])
+                    ->all();
+            })
+            ->sortBy('number')
+            ->values();
+
+        return response()->json(['rooms' => $rooms]);
+    }
+
+    public function changeRoom(Request $request, Reservation $reservation): JsonResponse
+    {
+        abort_unless(auth()->user()->can('reservas.editar'), 403);
+        $validated = $request->validate([
+            'room_id' => ['required', 'integer', 'exists:rooms,id'],
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $message = DB::transaction(function () use ($validated, $reservation): string {
+            $lockedReservation = Reservation::query()->lockForUpdate()->findOrFail($reservation->id);
+            if (! in_array($lockedReservation->status, [Reservation::STATUS_CONFIRMED, Reservation::STATUS_CHECKED_IN], true)) {
+                abort(422, 'Solo se puede cambiar la habitacion de una reserva confirmada o con entrada registrada.');
+            }
+
+            $roomIds = collect([$lockedReservation->room_id, (int) $validated['room_id']])
+                ->filter()
+                ->unique()
+                ->sort()
+                ->values();
+            $lockedRooms = Room::query()
+                ->whereIn('id', $roomIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            $oldRoom = $lockedReservation->room_id ? $lockedRooms->get($lockedReservation->room_id) : null;
+            $newRoom = $lockedRooms->get((int) $validated['room_id']);
+            abort_if(! $newRoom, 404);
+            if ($oldRoom && (int) $oldRoom->id === (int) $newRoom->id) {
+                abort(422, 'Selecciona una habitacion diferente a la actual.');
+            }
+
+            $roomType = RoomType::query()->lockForUpdate()->findOrFail($newRoom->room_type_id);
+            $guestCount = (int) $lockedReservation->adults + (int) $lockedReservation->children;
+            if (! $newRoom->is_active || $guestCount > (int) $roomType->max_guests) {
+                abort(422, 'La habitacion seleccionada no esta activa o no tiene capacidad suficiente.');
+            }
+
+            $availability = app(RoomTypeAvailabilityService::class);
+            $checkIn = Carbon::parse($lockedReservation->check_in);
+            $checkOut = Carbon::parse($lockedReservation->check_out);
+            if (
+                $availability->availableCount($roomType, $checkIn, $checkOut, $lockedReservation->id) < 1
+                || ! $availability->availableRoomsQuery($roomType, $checkIn, $checkOut, $lockedReservation->id)
+                    ->whereKey($newRoom->id)
+                    ->exists()
+            ) {
+                abort(422, 'Esa habitacion no esta disponible para todas las fechas de la estadia.');
+            }
+
+            $oldRoomNumber = $oldRoom?->number ?? 'Sin asignar';
+            $newRoom->update([
+                'status' => $lockedReservation->status === Reservation::STATUS_CHECKED_IN ? 'occupied' : 'reserved',
+            ]);
+            $lockedReservation->update([
+                'room_id' => $newRoom->id,
+                'room_type_id' => $newRoom->room_type_id,
+                'internal_notes' => $this->appendOperationalNotes(
+                    $lockedReservation->internal_notes,
+                    'Cambio de habitacion',
+                    sprintf('%s -> %s (%s). Motivo: %s', $oldRoomNumber, $newRoom->number, $roomType->name, trim($validated['reason']))
+                ),
+                'updated_by' => auth()->id(),
+            ]);
+
+            if ($oldRoom) {
+                $hasCheckedInReservation = Reservation::query()
+                    ->where('room_id', $oldRoom->id)
+                    ->where('status', Reservation::STATUS_CHECKED_IN)
+                    ->exists();
+                $hasFutureReservation = Reservation::query()
+                    ->where('room_id', $oldRoom->id)
+                    ->whereIn('status', [Reservation::STATUS_PENDING, Reservation::STATUS_CONFIRMED])
+                    ->where('check_out', '>', Carbon::today()->toDateString())
+                    ->exists();
+                $oldRoom->update([
+                    'status' => $hasCheckedInReservation ? 'occupied' : ($hasFutureReservation ? 'reserved' : 'available'),
+                ]);
+            }
+
+            return sprintf('Reserva %s trasladada de la habitacion %s a la %s.', $lockedReservation->code, $oldRoomNumber, $newRoom->number);
+        });
+
+        return response()->json(['ok' => true, 'message' => $message, 'room_id' => (int) $validated['room_id']]);
     }
 
     public function checkIn(CheckInRequest $request, Reservation $reservation): JsonResponse
@@ -498,8 +618,19 @@ class FrontDeskController extends Controller
             ]);
 
             if ($reservation->room) {
+                $hasCheckedInReservation = Reservation::query()
+                    ->where('room_id', $reservation->room->id)
+                    ->where('id', '<>', $reservation->id)
+                    ->where('status', Reservation::STATUS_CHECKED_IN)
+                    ->exists();
+                $hasFutureReservation = Reservation::query()
+                    ->where('room_id', $reservation->room->id)
+                    ->where('id', '<>', $reservation->id)
+                    ->whereIn('status', [Reservation::STATUS_PENDING, Reservation::STATUS_CONFIRMED])
+                    ->where('check_out', '>', Carbon::today()->toDateString())
+                    ->exists();
                 $reservation->room->update([
-                    'status' => 'available',
+                    'status' => $hasCheckedInReservation ? 'occupied' : ($hasFutureReservation ? 'reserved' : 'available'),
                 ]);
             }
         });
